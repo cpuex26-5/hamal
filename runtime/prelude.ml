@@ -75,4 +75,6 @@ let rec atan x =
   let a = if x <. 1.0 then atan_kernel x else tau -. atan_kernel (1.0 /. x) in
   coef *. a
 in
-let rec _dummy_for_infer f = read_float () +. f in
+let rec print_newline u = print_byte 10 in
+let rec truncate x = int_of_float (if x <. 0.0 then fneg (floor (fneg x)) else floor x) in
+let rec _dummy_for_infer f = print_newline (); read_float () +. f in
