@@ -4,27 +4,42 @@ import Control.Monad (filterM)
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BLC
 import Data.Maybe (listToMaybe)
+import Data.Proxy (Proxy (Proxy))
 import System.Directory (doesFileExist)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeBaseName, (-<.>), (</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Process.Typed (byteStringInput, proc, readProcess, setStdin)
-import Test.Tasty (defaultMain, testGroup, withResource)
+import Test.Tasty (TestTree, askOption, defaultIngredients, defaultMainWithIngredients, includingOptions, testGroup, withResource)
 import Test.Tasty.Golden (findByExtension, goldenVsString)
+import Test.Tasty.Options (IsOption (..), OptionDescription (..), flagCLParser, safeReadBool)
 
-inputOf :: FilePath -> IO (Maybe FilePath)
-inputOf ml = listToMaybe <$> filterM doesFileExist [ml -<.> "in", ml -<.> "sld"]
+newtype Heavy = Heavy Bool
+
+instance IsOption Heavy where
+  defaultValue = Heavy False
+  parseValue = fmap Heavy . safeReadBool
+  optionName = pure "heavy"
+  optionHelp = pure "Also run heavy tests (minrt128)"
+  optionCLParser = flagCLParser Nothing (Heavy True)
 
 main :: IO ()
 main = do
   runs <- findByExtension [".ml"] "test/run"
-  defaultMain $
+  defaultMainWithIngredients (includingOptions [Option (Proxy @Heavy)] : defaultIngredients) $ askOption \(Heavy heavy) ->
     testGroup
       "hamal"
-      [ testGroup "run" [goldenVsString (takeBaseName ml) (ml -<.> "out") ((.uart) <$> (execute [ml] =<< inputOf ml)) | ml <- runs]
-      , withResource (execute ["test/minrt/minrt.ml", "test/minrt/minrt8.ml"] (Just "test/minrt/contest.sld")) (const (pure ())) \getRun ->
-          testGroup "minrt8" [goldenVsString "ppm" "test/minrt/minrt8.ppm" ((.uart) <$> getRun)]
-      ]
+      $ [ testGroup "run" [goldenVsString (takeBaseName ml) (ml -<.> "out") ((.uart) <$> (execute [ml] =<< inputOf ml)) | ml <- runs]
+        , minrt 8
+        ]
+        <> [minrt 128 | heavy]
+  where
+    inputOf ml = listToMaybe <$> filterM doesFileExist [ml -<.> "in", ml -<.> "sld"]
+
+minrt :: Int -> TestTree
+minrt n =
+  withResource (execute ["test/minrt/minrt.ml", "test/minrt/minrt" <> show n <> ".ml"] (Just "test/minrt/contest.sld")) (const (pure ())) \getRun ->
+    testGroup ("minrt" <> show n) [goldenVsString "ppm" ("test/minrt/minrt" <> show n <> ".ppm") ((.uart) <$> getRun)]
 
 newtype Run = Run {uart :: BL.ByteString}
 
