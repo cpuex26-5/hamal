@@ -114,5 +114,18 @@ test-suite hamal-test
   import: defaults
   type: exitcode-stdio-1.0
   hs-source-dirs: test
+  ghc-options:
+    -threaded
+    -rtsopts
+    -with-rtsopts=-N
+
   main-is: Main.hs
-  build-depends: hamal
+  build-tool-depends: hamal:hamal
+  build-depends:
+    bytestring,
+    directory,
+    filepath,
+    tasty,
+    tasty-golden,
+    temporary,
+    typed-process,

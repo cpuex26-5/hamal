@@ -1,4 +1,49 @@
 module Main (main) where
 
+import Control.Monad (filterM)
+import Data.ByteString.Lazy qualified as BL
+import Data.ByteString.Lazy.Char8 qualified as BLC
+import Data.Maybe (listToMaybe)
+import System.Directory (doesFileExist)
+import System.Exit (ExitCode (..))
+import System.FilePath (takeBaseName, (-<.>), (</>))
+import System.IO.Temp (withSystemTempDirectory)
+import System.Process.Typed (byteStringInput, proc, readProcess, setStdin)
+import Test.Tasty (defaultMain, testGroup, withResource)
+import Test.Tasty.Golden (findByExtension, goldenVsString)
+
+inputOf :: FilePath -> IO (Maybe FilePath)
+inputOf ml = listToMaybe <$> filterM doesFileExist [ml -<.> "in", ml -<.> "sld"]
+
 main :: IO ()
-main = putStrLn "Test suite not yet implemented."
+main = do
+  runs <- findByExtension [".ml"] "test/run"
+  defaultMain $
+    testGroup
+      "hamal"
+      [ testGroup "run" [goldenVsString (takeBaseName ml) (ml -<.> "out") ((.uart) <$> (execute [ml] =<< inputOf ml)) | ml <- runs]
+      , withResource (execute ["test/minrt/minrt.ml", "test/minrt/minrt8.ml"] (Just "test/minrt/contest.sld")) (const (pure ())) \getRun ->
+          testGroup "minrt8" [goldenVsString "ppm" "test/minrt/minrt8.ppm" ((.uart) <$> getRun)]
+      ]
+
+newtype Run = Run {uart :: BL.ByteString}
+
+execute :: [FilePath] -> Maybe FilePath -> IO Run
+execute mls input = withSystemTempDirectory "hamal" \dir -> do
+  let file ext = dir </> "prog" <> ext
+  src <- BL.intercalate "\n" <$> traverse BL.readFile ("runtime/prelude.ml" : mls)
+  BL.writeFile (file ".s") =<< invoke "hamal" [] src
+  -- TODO: original asm
+  _ <- invoke "riscv64-unknown-elf-as" ["-march=rv32if", "-mabi=ilp32", file ".s", "-o", file ".o"] ""
+  _ <- invoke "riscv64-unknown-elf-ld" ["-m", "elf32lriscv", "-Ttext=0", "-e", "0", file ".o", "-o", file ".elf"] ""
+  _ <- invoke "riscv64-unknown-elf-objcopy" ["-O", "binary", file ".elf", file ".bin"] ""
+  -- TODO: submodule
+  uart <- invoke "../simulator/sim" (foldMap (\i -> ["-i", i]) input <> [file ".bin"]) ""
+  pure Run {uart}
+
+invoke :: FilePath -> [String] -> BL.ByteString -> IO BL.ByteString
+invoke exe args stdin = do
+  (code, out, err) <- readProcess (setStdin (byteStringInput stdin) (proc exe args))
+  case code of
+    ExitSuccess -> pure out
+    ExitFailure n -> fail (unwords (exe : args) <> ": exit " <> show n <> "\n" <> BLC.unpack err)

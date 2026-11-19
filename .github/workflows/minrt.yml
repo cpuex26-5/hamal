@@ -29,7 +29,7 @@ jobs:
       - run: cabal update && cabal build exe:hamal
       - name: Compile minrt
         run: |
-          cat programs/prelude.ml programs/raytracer/globals.ml programs/raytracer/minrt.ml \
+          cat runtime/prelude.ml test/minrt/minrt.ml test/minrt/minrt128.ml \
             | "$(cabal list-bin exe:hamal)" > minrt.s
       - name: Publish
         env:
