@@ -3,6 +3,7 @@ module Backend.Riscv.Virtual (virtualify) where
 import Backend.Riscv.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program (..), SingClass (..), SomeClass (..))
 import Basic (Binder (..), Cmp (..), Rel (..))
 import Basic qualified as B
+import Data.Bool (bool)
 import Data.Functor ((<&>))
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
@@ -62,6 +63,7 @@ vBlock c expr = do
   statics <- ask @Statics
   case expr of
     C.Unit | SVoid <- c -> pure $ Ans Nop
+    C.Bool b | SGPR <- c -> pure $ Ans (Li (bool 0 1 b))
     C.Int int | SGPR <- c -> pure $ Ans (Li int)
     C.Float float | SFPR <- c -> do
       bits <- fresh "bits"

@@ -1,9 +1,6 @@
 module Middleend.Opt.Rematerialize (constRemat) where
 
-import Basic (
-  Binder (..),
-  FunBind (..),
- )
+import Basic (Binder (..), FunBind (..))
 import Control.Monad (unless)
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as M
@@ -15,7 +12,7 @@ import Middleend.KNormal (Exp (..), freeVars)
 import Name (Fresh, Id, refresh)
 import Type qualified as T
 
-data Value = VInt Int | VFloat Float
+data Value = VBool Bool | VInt Int | VFloat Float
 
 type VEnv = M.Map Id Value
 
@@ -27,13 +24,14 @@ constRemat = runReader @REnv M.empty . runReader @VEnv M.empty . go
     lookupM = asks @VEnv . M.lookup
     rename x = asks @REnv (M.findWithDefault x x)
     valueOf = \case
+      Bool b -> pure $ Just (VBool b)
       Int n -> pure $ Just (VInt n)
       Float f -> pure $ Just (VFloat f)
       Var x -> lookupM x
       _ -> pure Nothing
 
     go = \case
-      e@(Unit; Int {}; Float {}) -> pure e
+      e@(Unit; Bool {}; Int {}; Float {}) -> pure e
       Var x -> Var <$> rename x
       PrimOp op -> PrimOp <$> traverse rename op
       App fun params -> App <$> rename fun <*> traverse rename params
@@ -53,6 +51,7 @@ constRemat = runReader @REnv M.empty . runReader @VEnv M.empty . go
         let rhs'' =
               foldr
                 ( \(name, v) k -> case v of
+                    VBool b -> Let (Binder name (T.Type T.Bool)) (Bool b) k
                     VInt n -> Let (Binder name (T.Type T.Int)) (Int n) k
                     VFloat f -> Let (Binder name (T.Type T.Float)) (Float f) k
                 )

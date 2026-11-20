@@ -8,7 +8,7 @@ import Middleend.KNormal (Exp (..), freeVars)
 
 isPure :: Exp -> Bool
 isPure = \case
-  (Unit; Int {}; Float {}; Var {}) -> True
+  (Unit; Bool {}; Int {}; Float {}; Var {}) -> True
   PrimOp op -> isPureOp op
   If _ _ _ thn els -> isPure thn && isPure els
   Let _ rhs body -> isPure rhs && isPure body
@@ -30,7 +30,7 @@ elimDeadCode = go
           pure body
 
     go = \case
-      e@(Unit; Int {}; Float {}; Var {}; PrimOp {}; App {}) -> pure e
+      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}) -> pure e
       If cmp lhs rhs thn els -> If cmp lhs rhs <$> go thn <*> go els
       Let binder rhs body -> do
         rhs' <- go rhs

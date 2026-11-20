@@ -20,7 +20,7 @@ unknownFun = go S.empty
   where
     go :: S.Set Id -> Exp -> S.Set Id
     go env = \case
-      (Unit; Int {}; Float {}; Var {}; PrimOp {}) -> S.empty
+      (Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}) -> S.empty
       If _ _ _ cnd thn -> go env cnd <> go env thn
       Let _ rhs body -> go env rhs <> go env body
       LetRec funbind body -> go (S.insert funbind.binder.name env) body
@@ -42,7 +42,7 @@ flattenArgs expr = runReader @Env M.empty (go expr)
     unknowns = unknownFun expr
     go :: (Log :> es, Fresh :> es, Reader Env :> es) => Exp -> Eff es Exp
     go = \case
-      e@(Unit; Int {}; Float {}; Var {}; PrimOp {}) -> pure e
+      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}) -> pure e
       If cmp lhs rhs thn els -> If cmp lhs rhs <$> go thn <*> go els
       Let binder rhs body -> Let binder <$> go rhs <*> go body
       LetTuple binders rhs body -> LetTuple binders rhs <$> go body
@@ -82,7 +82,7 @@ flattenLetTuple :: Exp -> Exp
 flattenLetTuple = go M.empty
   where
     go env = \case
-      e@(Unit; Int {}; Float {}; Var {}; PrimOp {}; App {}) -> e
+      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}) -> e
       If cmp lhs rhs thn els -> If cmp lhs rhs (go env thn) (go env els)
       LetRec FunBind {binder, params, rhs} body -> LetRec FunBind {binder, params, rhs = go env rhs} (go env body)
       Let binder rhs@(PrimOp (Tuple idents)) body -> Let binder rhs $ go (M.insert binder.name idents env) body

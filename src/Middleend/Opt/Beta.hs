@@ -14,7 +14,7 @@ betaConvert = runReader @Env M.empty . go
   where
     go :: (Log :> es, Reader Env :> es) => Exp -> Eff es Exp
     go = \case
-      e@(Unit; Int _; Float _) -> pure e
+      e@(Unit; Bool {}; Int {}; Float {}) -> pure e
       PrimOp op -> PrimOp <$> traverse beta op
       If cmp lhs rhs thn els -> If cmp <$> beta lhs <*> beta rhs <*> go thn <*> go els
       Let binder rhs body ->

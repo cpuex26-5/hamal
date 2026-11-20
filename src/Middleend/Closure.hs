@@ -29,6 +29,7 @@ instance Pretty Closure where
 
 data Exp
   = Unit
+  | Bool Bool
   | Int Int
   | Float Float
   | Var Id
@@ -44,6 +45,7 @@ data Exp
 instance Pretty Exp where
   pretty = \case
     Unit -> "()"
+    Bool b -> pretty b
     Int int -> pretty int
     Float float -> pretty float
     Var ident -> pretty ident
@@ -99,7 +101,7 @@ instance Pretty Program where
 
 freeVars :: Exp -> S.Set Id
 freeVars = \case
-  (Unit; Int _; Float _) -> S.empty
+  (Unit; Bool {}; Int {}; Float {}) -> S.empty
   Var ident -> S.singleton ident
   PrimOp op -> foldMap S.singleton op
   If _ lhs rhs thn els -> S.singleton lhs <> S.singleton rhs <> freeVars thn <> freeVars els
@@ -119,7 +121,7 @@ knownFuns statics kexp = S.map (.binder) $ stabilize monotonic top
     top = go kexp
       where
         go = \case
-          (K.Unit; K.Int {}; K.Float {}; K.Var {}; K.PrimOp {}; K.App {}) -> S.empty
+          (K.Unit; K.Bool {}; K.Int {}; K.Float {}; K.Var {}; K.PrimOp {}; K.App {}) -> S.empty
           K.If _ _ _ thn els -> S.union (go thn) (go els)
           K.Let _ rhs body -> go rhs <> go body
           K.LetTuple _ _ body -> go body
@@ -130,7 +132,7 @@ knownFuns statics kexp = S.map (.binder) $ stabilize monotonic top
       where
         isKnown f = f `S.member` S.map (.binder) known
         go = \case
-          (K.Unit; K.Int {}; K.Float {}) -> S.empty
+          (K.Unit; K.Bool {}; K.Int {}; K.Float {}) -> S.empty
           K.Var ident -> S.singleton ident
           K.PrimOp op -> foldMap S.singleton op
           K.If _ lhs rhs thn els -> S.fromList [lhs, rhs] <> go thn <> go els
@@ -150,7 +152,7 @@ staticAlloc :: K.Exp -> (Int, M.Map Id Int)
 staticAlloc = second M.fromList . mapAccumL (\offset (ident, size) -> (offset + size, (ident, offset))) 0 . go M.empty
   where
     go consts = \case
-      (K.Unit; K.Int {}; K.Float {}; K.Var {}; K.PrimOp {}; K.If {}; K.App {}) -> []
+      (K.Unit; K.Bool {}; K.Int {}; K.Float {}; K.Var {}; K.PrimOp {}; K.If {}; K.App {}) -> []
       K.Let binder (K.Int n) body -> go (M.insert binder.name n consts) body
       K.Let binder (K.PrimOp (Array size _)) body | Just n <- M.lookup size consts -> (binder.name, n * 4) : go consts body
       K.Let binder (K.PrimOp (Tuple idents)) body -> (binder.name, length idents * 4) : go consts body
@@ -173,6 +175,7 @@ closureConvert kexp = do
     go :: (Output FunDef :> es, Reader (M.Map Id Type) :> es, Log :> es) => K.Exp -> Eff es Exp
     go = \case
       K.Unit -> pure Unit
+      K.Bool b -> pure $ Bool b
       K.Int int -> pure $ Int int
       K.Float float -> pure $ Float float
       K.Var ident -> pure $ Var ident

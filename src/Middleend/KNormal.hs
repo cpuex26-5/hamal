@@ -6,7 +6,6 @@ import Control.Comonad.Cofree (Cofree (..))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Cont (ContT (..), evalContT)
 import Data.Bitraversable (Bitraversable (bitraverse))
-import Data.Bool (bool)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Effectful (Eff, (:>))
@@ -20,6 +19,7 @@ import Type qualified as T
 
 data Exp
   = Unit
+  | Bool Bool
   | Int Int
   | Float Float
   | Var Id
@@ -34,6 +34,7 @@ data Exp
 instance Pretty Exp where
   pretty = \case
     Unit -> "()"
+    Bool b -> pretty b
     Int int -> pretty int
     Float float -> pretty float
     Var ident -> pretty ident
@@ -47,7 +48,7 @@ instance Pretty Exp where
 
 freeVars :: Exp -> S.Set Id
 freeVars = \case
-  (Unit; Int {}; Float {}) -> S.empty
+  (Unit; Int {}; Float {}; Bool {}) -> S.empty
   Var ident -> S.singleton ident
   PrimOp op -> foldMap S.singleton op
   If _ lhs rhs thn els -> S.fromList [lhs, rhs] <> freeVars thn <> freeVars els
@@ -72,9 +73,9 @@ kNormal = runReader (M.empty :: M.Map Symbol Id) . go
 go :: (Fresh :> es, Reader (M.Map Symbol Id) :> es) => S.Typed -> Eff es Exp
 go expr@(_ :< t) = evalContT $ case t of
   S.Unit -> pure Unit
+  S.Bool b -> pure $ Bool b
   S.Int int -> pure $ Int int
   S.Float float -> pure $ Float float
-  S.Bool bol -> pure . Int $ bool 0 1 bol
   S.Cmp {} -> kIf expr (pure (Int 1)) (pure (Int 0))
   S.Var sym -> Var <$> lift (asks (M.findWithDefault (error "kNormal(unreachable)") sym))
   S.PrimOp op -> PrimOp <$> traverse atomize op

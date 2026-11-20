@@ -11,7 +11,7 @@ import Effectful.Reader.Static (asks, local, runReader)
 import Middleend.KNormal (Exp (..))
 import Name (Id)
 
-data Value = VInt Int | VFloat Float | VTuple [Id]
+data Value = VBool Bool | VInt Int | VFloat Float | VTuple [Id]
 
 type Env = M.Map Id Value
 
@@ -21,6 +21,7 @@ constFold = runReader @Env M.empty . go
     lookupM = asks . M.lookup
 
     valueOf = \case
+      Bool b -> pure $ Just (VBool b)
       Int n -> pure $ Just (VInt n)
       Float f -> pure $ Just (VFloat f)
       PrimOp (Tuple xs) -> pure $ Just (VTuple xs)
@@ -28,9 +29,10 @@ constFold = runReader @Env M.empty . go
       _ -> pure Nothing
 
     go = \case
-      e@(Unit; Int {}; Float {}; App {}) -> pure e
+      e@(Unit; Bool {}; Int {}; Float {}; App {}) -> pure e
       e@(Var x) ->
         lookupM x <&> \case
+          Just (VBool b) -> Bool b
           Just (VInt n) -> Int n
           Just (VFloat f) -> Float f
           Just (VTuple {}) -> e
@@ -56,6 +58,11 @@ constFold = runReader @Env M.empty . go
           Just (VTuple xs) -> go $ foldr (\(b, y) -> Let b (Var y)) body (zip binders xs)
           _ -> LetTuple binders x <$> go body
 
+asBool :: Value -> Maybe Bool
+asBool = \case
+  VBool b -> Just b
+  _ -> Nothing
+
 asInt :: Value -> Maybe Int
 asInt = \case
   VInt n -> Just n
@@ -68,7 +75,7 @@ asFloat = \case
 
 evalOp :: PrimOp Value -> Maybe Exp
 evalOp = \case
-  Not i -> Int . (1 -) <$> asInt i
+  Not b -> Bool . not <$> asBool b
   Xor lhs rhs -> Int <$> liftA2 xor (asInt lhs) (asInt rhs)
   Neg i -> Int . negate <$> asInt i
   Add lhs rhs -> Int <$> liftA2 (+) (asInt lhs) (asInt rhs)
