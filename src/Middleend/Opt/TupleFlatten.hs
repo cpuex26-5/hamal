@@ -1,9 +1,6 @@
 module Middleend.Opt.TupleFlatten (flattenArgs, flattenLetTuple) where
 
-import Basic (
-  Binder (..),
-  PrimOp (Tuple),
- )
+import Basic (Binder (..), FunBind (..), PrimOp (..))
 import Control.Monad (when, zipWithM)
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
@@ -11,7 +8,7 @@ import Data.Set qualified as S
 import Effectful (Eff, (:>))
 import Effectful.Reader.Static (Reader, asks, local, runReader)
 import Log (Log, logMsg)
-import Middleend.KNormal (Exp (..), FunBind (..))
+import Middleend.KNormal (Exp (..))
 import Name (Fresh, Id, refresh)
 import Type qualified as T
 

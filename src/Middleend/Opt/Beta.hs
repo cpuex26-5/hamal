@@ -1,10 +1,11 @@
 module Middleend.Opt.Beta (betaConvert) where
 
+import Basic (Binder (..))
 import Data.Map.Strict qualified as M
 import Effectful (Eff, (:>))
 import Effectful.Reader.Static (Reader, asks, local, runReader)
 import Log (Log, logMsg)
-import Middleend.KNormal (Binder (..), Exp (..))
+import Middleend.KNormal (Exp (..))
 import Name (Id)
 
 type Env = M.Map Id Id

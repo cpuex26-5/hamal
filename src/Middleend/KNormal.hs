@@ -1,4 +1,4 @@
-module Middleend.KNormal (Exp (..), Binder (..), FunBind (..), kNormal, freeVars) where
+module Middleend.KNormal (Exp (..), kNormal, freeVars) where
 
 import Basic (Binder (..), FunBind (..), PrimOp (..))
 import Control.Comonad (extract)

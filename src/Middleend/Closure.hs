@@ -127,7 +127,7 @@ knownFuns statics kexp = S.map (.binder) $ stabilize monotonic top
           K.LetTuple _ _ body -> go body
           K.LetRec funbind body -> go funbind.rhs <> S.insert (first (.name) funbind) (go body)
 
-    monotonic known = S.filter (\K.FunBind {params, rhs} -> fvK known rhs `S.isSubsetOf` S.fromList params) known
+    monotonic known = S.filter (\FunBind {params, rhs} -> fvK known rhs `S.isSubsetOf` S.fromList params) known
     fvK known expr = go expr S.\\ statics
       where
         isKnown f = f `S.member` S.map (.binder) known
