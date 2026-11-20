@@ -79,7 +79,7 @@ phaseName :: Phase -> String
 phaseName = \case
   Parsed -> "parsed"
   Typed -> "typed"
-  KNormal -> "knorm"
+  KNormal -> "knormal"
   TupleFlatten -> "flatten"
   Beta -> "beta"
   Assoc -> "assoc"
