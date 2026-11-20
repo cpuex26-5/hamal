@@ -62,6 +62,7 @@ library
     Frontend.Token
     Frontend.Typing
     Hamal
+    Lint
     Log
     Middleend.Closure
     Middleend.KNormal

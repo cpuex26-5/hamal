@@ -15,6 +15,7 @@ import Frontend.Lexer (runAlex)
 import Frontend.Parser (parse)
 import Frontend.Syntax (Parsed, Typed)
 import Frontend.Typing (TypeError, typing)
+import Lint (Lint, Violation)
 import Log (Log, logMsg)
 import Middleend.Closure (closureConvert)
 import Middleend.Closure qualified as C
@@ -25,8 +26,8 @@ import Middleend.Opt.Beta (betaConvert)
 import Middleend.Opt.ConstFold (constFold)
 import Middleend.Opt.Elim (elimDeadCode)
 import Middleend.Opt.Rematerialize (constRemat)
-import Middleend.Opt.TupleFlatten (flattenArgs, flattenLetTuple)
 import Name (Fresh, Id, runFresh)
+import Prettyprinter (Pretty (..), line, viaShow, vsep, (<+>))
 
 data Phase
   = Parsed
@@ -96,14 +97,38 @@ data Inspect :: Effect where
 
 type instance DispatchOf Inspect = Dynamic
 
-data CompileError = ParseError String | TypeError TypeError
-  deriving stock (Show, Eq)
+data CompileError = ParseError String | TypeError TypeError | LintError Phase [Violation]
+  deriving stock (Show)
 
-stage :: (Show a, Inspect :> es) => Stage a -> Eff es a -> Eff es a
+instance Pretty CompileError where
+  pretty = \case
+    ParseError msg -> pretty msg
+    TypeError err -> viaShow err
+    LintError p vs -> "lint failed after" <+> pretty (phaseName p) <> line <> vsep (pretty <$> vs)
+
+lints :: Stage a -> [Lint a]
+lints = \case
+  SParsed -> []
+  STyped -> []
+  SKNormal -> []
+  STupleFlatten _ -> []
+  SBeta _ -> []
+  SAssoc _ -> []
+  SConstRemat _ -> []
+  SConstFold _ -> []
+  SElim _ -> []
+  SOptimized -> []
+  SClosure -> []
+  SVirtual -> []
+  SRegAlloc -> []
+
+stage :: (Show a, Inspect :> es, Error CompileError :> es) => Stage a -> Eff es a -> Eff es a
 stage s m = do
   x <- m
   send (Inspect s x)
-  pure x
+  case foldMap ($ x) (lints s) of
+    [] -> pure x
+    vs -> throwError (LintError (phase s) vs)
 
 compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Int -> ByteString -> Eff es Builder
 compile limit input = runFresh do
@@ -116,7 +141,7 @@ compile limit input = runFresh do
   regalloc <- stage SRegAlloc . pure . regAlloc $ virtual
   emit regalloc
 
-optimize :: (Fresh :> es, Inspect :> es, Log :> es) => Int -> K.Exp -> Eff es K.Exp
+optimize :: (Error CompileError :> es, Fresh :> es, Inspect :> es, Log :> es) => Int -> K.Exp -> Eff es K.Exp
 optimize limit = go 1
   where
     go iter knorm

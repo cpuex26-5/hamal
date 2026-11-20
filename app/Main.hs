@@ -15,8 +15,14 @@ import Options (Options (..), optionsP)
 import Options.Applicative (execParser, fullDesc, helper, info, progDesc)
 import Options.Applicative.Help (LayoutOptions (LayoutOptions), PageWidth (AvailablePerLine), Pretty (pretty), hardline, layoutPretty, renderIO)
 import System.Exit (exitFailure)
-import System.IO (hPrint, hPutStrLn)
+import System.IO (hPutStrLn)
 import Text.Pretty.Simple qualified as P
+
+pSimple :: (MonadIO m, Show a) => a -> m ()
+pSimple = P.pHPrintOpt P.NoCheckColorTty P.defaultOutputOptionsDarkBg {P.outputOptionsCompact = True} stderr
+
+pCustom :: (MonadIO m, Pretty a) => a -> m ()
+pCustom d = liftIO . renderIO stderr . layoutPretty (LayoutOptions (AvailablePerLine 100 1)) $ pretty d <> hardline
 
 runInspect :: (IOE :> es) => Options -> Eff (Inspect : es) a -> Eff es a
 runInspect opts = interpret_ \(Inspect s x) -> do
@@ -40,10 +46,6 @@ runInspect opts = interpret_ \(Inspect s x) -> do
       SClosure -> prologue Nothing *> pCustom x
       SVirtual -> prologue Nothing *> pCustom x
       SRegAlloc -> prologue Nothing *> pCustom x
-  where
-    pSimple :: (MonadIO m, Show a) => a -> m ()
-    pSimple = P.pHPrintOpt P.NoCheckColorTty P.defaultOutputOptionsDarkBg {P.outputOptionsCompact = True} stderr
-    pCustom d = liftIO . renderIO stderr . layoutPretty (LayoutOptions (AvailablePerLine 100 1)) $ pretty d <> hardline
 
 main :: IO ()
 main = do
@@ -51,6 +53,5 @@ main = do
   input <- BS.getContents
   m <- runEff . runErrorNoCallStack @CompileError . runInspect opts . runLog opts.verbose . compile opts.iter $ input
   case m of
-    Left (ParseError msg) -> hPutStrLn stderr msg >> exitFailure
-    Left (TypeError typeError) -> hPrint stderr typeError >> exitFailure
+    Left err -> pCustom err >> exitFailure
     Right bb -> hPutBuilder stdout bb
