@@ -1,6 +1,7 @@
 module Middleend.Closure (Closure (..), Exp (..), Captured (..), FunDef (..), Program (..), closureConvert, freeVars) where
 
 import Basic (Binder (..), Cmp, FunBind (..), PrimOp (..))
+import Control.Monad (forM)
 import Data.Bifunctor (Bifunctor (second), first)
 import Data.Functor (($>))
 import Data.List (sortOn)
@@ -166,6 +167,9 @@ closureConvert kexp = do
   where
     (heapBase, statics) = staticAlloc kexp
     known = knownFuns (M.keysSet statics) kexp
+    with binder = M.insert binder.name binder.ty
+    lookupM name = M.findWithDefault (error $ "closure(unreachable): " <> show name) name
+
     go :: (Output FunDef :> es, Reader (M.Map Id Type) :> es, Log :> es) => K.Exp -> Eff es Exp
     go = \case
       K.Unit -> pure Unit
@@ -178,8 +182,8 @@ closureConvert kexp = do
       K.LetRec FunBind {binder, params, rhs} body -> do
         rhs' <- local (foldMap with (binder : params)) (go rhs)
         body' <- local (with binder) (go body)
-        let fv = S.toList $ freeVars rhs' S.\\ M.keysSet statics S.\\ S.fromList ((.name) <$> binder : params)
-        typedFv <- asks (\env -> (\name -> Binder {name, ty = M.findWithDefault (error $ "closure(unreachable): " <> show name) name env}) <$> fv)
+        let fv = S.toList $ freeVars rhs' S.\\ M.keysSet statics S.\\ S.fromList ((.name) <$> params)
+        typedFv <- local (with binder) $ forM fv \name -> asks (Binder name . lookupM name)
         if binder.name `S.member` freeVars body'
           then do
             logMsg $ "making closure: " <> show binder
@@ -192,4 +196,3 @@ closureConvert kexp = do
       K.LetTuple binders rhs body -> LetTuple binders rhs <$> local (foldMap with binders) (go body)
       K.App fun args | fun `S.member` known -> logMsg ("directly applying: " <> show (K.App fun args)) $> AppDir (Local fun) args
       K.App fun args -> pure $ AppCls fun args
-    with binder = M.insert binder.name binder.ty

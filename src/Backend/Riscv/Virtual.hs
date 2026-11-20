@@ -5,6 +5,7 @@ import Basic (Binder (..), Cmp (..), Rel (..))
 import Basic qualified as B
 import Data.Functor ((<&>))
 import Data.Map.Strict qualified as M
+import Data.Maybe (fromMaybe)
 import Effectful (Eff, (:>))
 import Effectful.Reader.Static (Reader, ask, asks, local, runReader)
 import GHC.Float (castFloatToWord32)
@@ -41,7 +42,7 @@ insertLet dst (Ans inst) k = Let dst inst k
 insertLet dst (Let d i rest) k = Let d i (insertLet dst rest k)
 
 classOfVar :: (Reader Env :> es) => Id -> Eff es SomeClass
-classOfVar = asks . M.findWithDefault (error "unreachable")
+classOfVar x = asks (fromMaybe (error $ "unreachable(classOfVar): cannot find " <> show x) . M.lookup x)
 
 fill :: (Fresh :> es, Reader Env :> es) => Id -> Id -> Id -> Eff es (Block c Id Id -> Block c Id Id)
 fill arr size initial =
