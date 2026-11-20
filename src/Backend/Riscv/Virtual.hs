@@ -72,6 +72,25 @@ vBlock c expr = do
         $ Ans (FloatOfBits bits)
     C.Var ident | SGPR <- c -> pure . Ans . Mv . OpX $ ident
     C.Var ident | SFPR <- c -> pure . Ans . Mv . OpF $ ident
+    C.PrimOp (B.Set cmp lhs rhs) | SGPR <- c -> case cmp of
+      ICmp rel -> case rel of
+        Eq -> via Seqz (Xor lhs rhs)
+        Neq -> via Snez (Xor lhs rhs)
+        Lt -> pure $ Ans (Slt lhs rhs)
+        Le -> via (`Xori` 1) (Slt rhs lhs)
+        Gt -> pure $ Ans (Slt rhs lhs)
+        Ge -> via (`Xori` 1) (Slt lhs rhs)
+      FCmp rel -> case rel of
+        Eq -> pure $ Ans (Feq lhs rhs)
+        Neq -> via (`Xori` 1) (Feq lhs rhs)
+        Lt -> pure $ Ans (Flt lhs rhs)
+        Le -> pure $ Ans (Fle lhs rhs)
+        Gt -> pure $ Ans (Flt rhs lhs)
+        Ge -> pure $ Ans (Fle rhs lhs)
+      where
+        via k inst = do
+          t <- fresh "t"
+          pure $ Let (Just (OpX t)) inst (Ans (k t))
     C.PrimOp (B.Floor f) | SFPR <- c -> do
       rounded <- fresh "rounded"
       roundedF <- fresh "roundedF"
@@ -182,23 +201,30 @@ vBlock c expr = do
           SomeClass SGPR -> Let Nothing (Store (OpX name) base offset) k
           SomeClass SFPR -> Let Nothing (Store (OpF name) base offset) k
           SomeClass SVoid -> k
-    C.If (ICmp rel) lhs rhs thn els -> Ans <$> (If rel lhs rhs <$> vBlock c thn <*> vBlock c els)
-    C.If (FCmp rel) lhs rhs thn els -> do
-      set <- fresh "set"
-      zero <- fresh "zero"
-      let (cmp, branch) = case rel of
-            Eq -> (Feq lhs rhs, Neq)
-            Neq -> (Feq lhs rhs, Eq)
-            Lt -> (Flt lhs rhs, Neq)
-            Le -> (Fle lhs rhs, Neq)
-            Gt -> (Flt rhs lhs, Neq)
-            Ge -> (Fle rhs lhs, Neq)
+    C.If cnd thn els -> do
       thn' <- vBlock c thn
       els' <- vBlock c els
+      zero <- fresh "zero"
       pure
-        $ Let (Just (OpX set)) cmp
         $ Let (Just (OpX zero)) (Li 0)
-        $ Ans (If branch set zero thn' els')
+        $ Ans (If Neq cnd zero thn' els')
+    -- C.If (ICmp rel) lhs rhs thn els -> Ans <$> (If rel lhs rhs <$> vBlock c thn <*> vBlock c els)
+    -- C.If (FCmp rel) lhs rhs thn els -> do
+    --   set <- fresh "set"
+    --   zero <- fresh "zero"
+    --   let (cmp, branch) = case rel of
+    --         Eq -> (Feq lhs rhs, Neq)
+    --         Neq -> (Feq lhs rhs, Eq)
+    --         Lt -> (Flt lhs rhs, Neq)
+    --         Le -> (Fle lhs rhs, Neq)
+    --         Gt -> (Flt rhs lhs, Neq)
+    --         Ge -> (Fle rhs lhs, Neq)
+    --   thn' <- vBlock c thn
+    --   els' <- vBlock c els
+    --   pure
+    --     $ Let (Just (OpX set)) cmp
+    --     $ Let (Just (OpX zero)) (Li 0)
+    --     $ Ans (If branch set zero thn' els')
     C.AppDir label args -> do
       cargs <- traverse (\n -> (n,) <$> classOfVar n) args
       let (xargs, fargs) = partitionByClass cargs

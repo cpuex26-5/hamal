@@ -1,6 +1,6 @@
 module Middleend.KNormal (Exp (..), Binder (..), FunBind (..), kNormal, freeVars) where
 
-import Basic (Binder (..), Cmp (..), FunBind (..), PrimOp (..), Rel (..))
+import Basic (Binder (..), FunBind (..), PrimOp (..))
 import Control.Comonad (extract)
 import Control.Comonad.Cofree (Cofree (..))
 import Control.Monad.Trans.Class (lift)
@@ -15,7 +15,6 @@ import Name (Fresh, Id, Symbol, fresh)
 import Pretty qualified as P
 import Prettyprinter (Pretty (..), hardline, hsep, line, nest, parens, tupled, (<+>))
 import Type (Type)
-import Type qualified as T
 
 data Exp
   = Unit
@@ -24,7 +23,7 @@ data Exp
   | Float Float
   | Var Id
   | PrimOp (PrimOp Id)
-  | If Cmp Id Id Exp Exp
+  | If Id Exp Exp
   | Let (Binder Id Type) Exp Exp
   | LetRec (FunBind (Binder Id Type) Exp) Exp
   | LetTuple [Binder Id Type] Id Exp
@@ -39,7 +38,7 @@ instance Pretty Exp where
     Float float -> pretty float
     Var ident -> pretty ident
     PrimOp op -> pretty op
-    If cmp lhs rhs thn els -> P.ifThenElse (pretty lhs <+> pretty cmp <+> pretty rhs) (pretty thn) (pretty els)
+    If cnd thn els -> P.ifThenElse (pretty cnd) (pretty thn) (pretty els)
     Let binder rhs body -> P.letIn (pretty binder) (pretty rhs) (pretty body)
     LetRec FunBind {binder, params, rhs} body ->
       nest 2 ("let rec" <+> pretty binder.name <+> hsep (parens . pretty <$> params) <+> "=" <> line <> pretty rhs) <> hardline <> "in" <> hardline <> pretty body
@@ -51,7 +50,7 @@ freeVars = \case
   (Unit; Int {}; Float {}; Bool {}) -> S.empty
   Var ident -> S.singleton ident
   PrimOp op -> foldMap S.singleton op
-  If _ lhs rhs thn els -> S.fromList [lhs, rhs] <> freeVars thn <> freeVars els
+  If cnd thn els -> S.singleton cnd <> freeVars thn <> freeVars els
   Let binder rhs body -> freeVars rhs <> (S.delete binder.name (freeVars body))
   LetRec FunBind {binder, params, rhs} body -> S.difference (freeVars rhs) (S.fromList $ (.name) <$> binder : params) <> (S.delete binder.name (freeVars body))
   LetTuple binders rhs body -> S.singleton rhs <> (freeVars body S.\\ S.fromList ((.name) <$> binders))
@@ -71,19 +70,23 @@ kNormal :: (Fresh :> es) => S.Typed -> Eff es Exp
 kNormal = runReader (M.empty :: M.Map Symbol Id) . go
 
 go :: (Fresh :> es, Reader (M.Map Symbol Id) :> es) => S.Typed -> Eff es Exp
-go expr@(_ :< t) = evalContT $ case t of
+go (_ :< t) = evalContT $ case t of
   S.Unit -> pure Unit
   S.Bool b -> pure $ Bool b
   S.Int int -> pure $ Int int
   S.Float float -> pure $ Float float
-  S.Cmp {} -> kIf expr (pure (Int 1)) (pure (Int 0))
+  S.Cmp cmp lhs rhs -> do
+    lhs' <- atomize lhs
+    rhs' <- atomize rhs
+    pure $ PrimOp (Set cmp lhs' rhs')
   S.Var sym -> Var <$> lift (asks (M.findWithDefault (error "kNormal(unreachable)") sym))
   S.PrimOp op -> PrimOp <$> traverse atomize op
-  S.If cnd thn els -> kIf cnd (go thn) (go els)
+  S.If cnd thn els -> If <$> atomize cnd <*> lift (go thn) <*> lift (go els)
   S.Let binder rhs body -> do
     rhs' <- lift (go rhs)
     binder' <- bind binder
-    Let binder' rhs' <$> lift (go body)
+    body' <- lift (go body)
+    pure $ Let binder' rhs' body'
   S.LetRec FunBind {binder, params, rhs} body -> do
     binder' <- bind binder
     (params', rhs') <- lift . evalContT $ do
@@ -101,5 +104,3 @@ go expr@(_ :< t) = evalContT $ case t of
     bind b = ContT \k -> do
       b' <- bitraverse fresh pure b
       local (M.insert b.name b'.name) (k b')
-    kIf (_ :< S.Cmp cmp lhs rhs) thn els = If cmp <$> atomize lhs <*> atomize rhs <*> lift thn <*> lift els
-    kIf cnd thn els = If (ICmp Eq) <$> atomize cnd <*> atom (T.Type T.Int) (pure (Int 1)) <*> lift thn <*> lift els

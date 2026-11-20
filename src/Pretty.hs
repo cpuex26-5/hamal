@@ -7,8 +7,8 @@ letIn lhs rhs body =
   group (nest 2 ("let" <+> lhs <+> "=" <> line <> rhs) <> line <> "in") <> hardline <> body
 
 ifThenElse :: Doc ann -> Doc ann -> Doc ann -> Doc ann
-ifThenElse cond thn els =
-  group $ nest 2 ("if" <+> cond <+> "then" <> line <> thn) <> line <> nest 2 ("else" <> line <> els)
+ifThenElse cnd thn els =
+  group $ nest 2 ("if" <+> cnd <+> "then" <> line <> thn) <> line <> nest 2 ("else" <> line <> els)
 
 braced :: [Doc ann] -> Doc ann
 braced = align . group . encloseSep (flatAlt "{ " "{") (flatAlt " }" "}") ", "

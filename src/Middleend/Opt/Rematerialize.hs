@@ -35,7 +35,7 @@ constRemat = runReader @REnv M.empty . runReader @VEnv M.empty . go
       Var x -> Var <$> rename x
       PrimOp op -> PrimOp <$> traverse rename op
       App fun params -> App <$> rename fun <*> traverse rename params
-      If cnd lhs rhs thn els -> If cnd <$> rename lhs <*> rename rhs <*> go thn <*> go els
+      If cnd thn els -> If <$> rename cnd <*> go thn <*> go els
       Let binder rhs body -> do
         rhs' <- go rhs
         valueM <- valueOf rhs'

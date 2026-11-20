@@ -22,6 +22,7 @@ data PrimOp a
   | FSqrt a
   | FAbs a
   | Floor a
+  | Set Cmp a a
   | Tuple [a]
   | Array a a
   | Get a a
@@ -51,6 +52,7 @@ instance (Pretty a) => Pretty (PrimOp a) where
     FSqrt e -> "sqrt" <+> pretty e
     FAbs e -> "fabs" <+> pretty e
     Floor e -> "floor" <+> pretty e
+    Set cmp l r -> "set" <+> pretty l <+> pretty cmp <+> pretty r
     Tuple es -> tupled (pretty <$> es)
     Array n x -> "Array.make" <+> pretty n <+> pretty x
     Get arr idx -> pretty arr <> ".(" <> pretty idx <> ")"

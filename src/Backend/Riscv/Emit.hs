@@ -65,6 +65,9 @@ emitNonTail rdM = \case
   Sub rs1 rs2 -> for_ (xreg rdM) \rd -> emitI "sub" [build rd, build rs1, build rs2]
   Slli rs imm -> for_ (xreg rdM) \rd -> emitI "slli" [build rd, build rs, BB.intDec imm]
   Srai rs imm -> for_ (xreg rdM) \rd -> emitI "srai" [build rd, build rs, BB.intDec imm]
+  Slt rs1 rs2 -> for_ (xreg rdM) \rd -> emitI "slt" [build rd, build rs1, build rs2]
+  Seqz rs -> for_ (xreg rdM) \rd -> emitI "sltiu" [build rd, build rs, BB.intDec 1]
+  Snez rs -> for_ (xreg rdM) \rd -> emitI "sltu" [build rd, build Zero, build rs]
   Lw offset rs -> for_ (xreg rdM) \rd -> emitI "lw" [build rd, memFormat offset rs]
   Store rs addr offset -> case rs of
     OpX x -> emitI "sw" [build x, memFormat offset addr]

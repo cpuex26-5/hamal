@@ -138,6 +138,11 @@ infer (sspan :< expr) = case expr of
       B.Not {}; B.Xor {} -> traverse_ (`ascribe` T.Bool) op $> T.Bool
       B.Neg {}; B.Add {}; B.Sub {}; B.Slli {}; B.Srai {} -> traverse_ (`ascribe` T.Int) op $> T.Int
       B.FNeg {}; B.FAdd {}; B.FSub {}; B.FMul {}; B.FDiv {}; B.FSqrt {}; B.FAbs {}; B.Floor {} -> traverse_ (`ascribe` T.Float) op $> T.Float
+      B.Set cmp _ _ -> traverse_ (`ascribe` operandTy cmp) op $> T.Bool
+        where
+          operandTy = \case
+            ICmp {} -> T.Int
+            FCmp {} -> T.Float
       B.FloatOfInt ty -> ty `ascribe` T.Int $> T.Float
       B.IntOfFloat ty -> ty `ascribe` T.Float $> T.Int
       B.In ty -> ty `ascribe` T.Unit $> T.Int

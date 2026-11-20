@@ -51,6 +51,9 @@ allocInst = \case
   Sub lhs rhs -> Sub <$> rx T0 lhs <*> rx T1 rhs
   Slli x shamt -> Slli <$> rx T0 x <*> pure shamt
   Srai x shamt -> Srai <$> rx T0 x <*> pure shamt
+  Slt lhs rhs -> Slt <$> rx T0 lhs <*> rx T1 rhs
+  Seqz x -> Seqz <$> rx T0 x
+  Snez x -> Snez <$> rx T0 x
   Lw offset addr -> Lw offset <$> rx T0 addr
   Store (OpX x) addr offset -> Store . OpX <$> rx T0 x <*> rx T1 addr <*> pure offset
   Store (OpF f) addr offset -> Store . OpF <$> rf Ft0 f <*> rx T1 addr <*> pure offset

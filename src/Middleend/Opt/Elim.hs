@@ -10,14 +10,14 @@ isPure :: Exp -> Bool
 isPure = \case
   (Unit; Bool {}; Int {}; Float {}; Var {}) -> True
   PrimOp op -> isPureOp op
-  If _ _ _ thn els -> isPure thn && isPure els
+  If _ thn els -> isPure thn && isPure els
   Let _ rhs body -> isPure rhs && isPure body
   LetRec _ body -> isPure body
   LetTuple _ _ body -> isPure body
   App {} -> False
   where
     isPureOp = \case
-      (Not {}; Xor {}; Neg {}; Add {}; Sub {}; Slli {}; Srai {}; FNeg {}; FAbs {}; FAdd {}; FSub {}; FMul {}; FDiv {}; FSqrt {}; Tuple {}; Array {}; Get {}; Floor {}; FloatOfInt {}; IntOfFloat {}; Coerce {}) -> True
+      (Not {}; Xor {}; Neg {}; Add {}; Sub {}; Slli {}; Srai {}; FNeg {}; FAbs {}; FAdd {}; FSub {}; FMul {}; FDiv {}; FSqrt {}; Tuple {}; Array {}; Get {}; Floor {}; Set {}; FloatOfInt {}; IntOfFloat {}; Coerce {}) -> True
       (Put {}; In {}; Out {}) -> False
 
 elimDeadCode :: (Log :> es) => Exp -> Eff es Exp
@@ -31,7 +31,7 @@ elimDeadCode = go
 
     go = \case
       e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}) -> pure e
-      If cmp lhs rhs thn els -> If cmp lhs rhs <$> go thn <*> go els
+      If cnd thn els -> If cnd <$> go thn <*> go els
       Let binder rhs body -> do
         rhs' <- go rhs
         body' <- go body

@@ -1,7 +1,6 @@
 module Middleend.Opt.ConstFold (constFold) where
 
 import Basic (Binder (..), Cmp (..), PrimOp (..), compareOf)
-import Control.Monad (join)
 import Data.Bits (shiftL, shiftR, xor)
 import Data.Functor ((<&>))
 import Data.Map.Strict qualified as M
@@ -40,14 +39,14 @@ constFold = runReader @Env M.empty . go
       e@(PrimOp op) -> do
         args <- traverse lookupM op
         pure $ fromMaybe e (evalOp =<< sequenceA args)
-      If cmp lhs rhs thn els -> do
-        cnd <- liftA2 (evalCmp cmp) <$> lookupM lhs <*> lookupM rhs
+      If cnd thn els -> do
+        cnd' <- lookupM cnd <&> (>>= asBool)
         thn' <- go thn
         els' <- go els
-        pure $ case join cnd of
+        pure $ case cnd' of
           Just True -> thn'
           Just False -> els'
-          Nothing -> If cmp lhs rhs thn' els'
+          Nothing -> If cnd thn' els'
       Let binder rhs body -> do
         rhs' <- go rhs
         val <- valueOf rhs'
@@ -76,7 +75,7 @@ asFloat = \case
 evalOp :: PrimOp Value -> Maybe Exp
 evalOp = \case
   Not b -> Bool . not <$> asBool b
-  Xor lhs rhs -> Int <$> liftA2 xor (asInt lhs) (asInt rhs)
+  Xor lhs rhs -> Bool <$> liftA2 xor (asBool lhs) (asBool rhs)
   Neg i -> Int . negate <$> asInt i
   Add lhs rhs -> Int <$> liftA2 (+) (asInt lhs) (asInt rhs)
   Sub lhs rhs -> Int <$> liftA2 (-) (asInt lhs) (asInt rhs)
@@ -90,11 +89,10 @@ evalOp = \case
   FSqrt f -> Float . sqrt <$> asFloat f
   FAbs f -> Float . abs <$> asFloat f
   Floor f -> Float . (fromInteger . floor) <$> asFloat f
+  Set cmp lhs rhs ->
+    Bool <$> case cmp of
+      ICmp rel -> compareOf rel <$> asInt lhs <*> asInt rhs
+      FCmp rel -> compareOf rel <$> asFloat lhs <*> asFloat rhs
   FloatOfInt i -> Float . fromIntegral <$> asInt i
   IntOfFloat f -> Int . round <$> asFloat f
   (Tuple {}; Array {}; Get {}; Put {}; In {}; Out {}; Coerce {}) -> Nothing
-
-evalCmp :: Cmp -> Value -> Value -> Maybe Bool
-evalCmp cmp l r = case cmp of
-  ICmp rel -> compareOf rel <$> asInt l <*> asInt r
-  FCmp rel -> compareOf rel <$> asFloat l <*> asFloat r

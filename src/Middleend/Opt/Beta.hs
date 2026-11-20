@@ -16,7 +16,7 @@ betaConvert = runReader @Env M.empty . go
     go = \case
       e@(Unit; Bool {}; Int {}; Float {}) -> pure e
       PrimOp op -> PrimOp <$> traverse beta op
-      If cmp lhs rhs thn els -> If cmp <$> beta lhs <*> beta rhs <*> go thn <*> go els
+      If cnd thn els -> If <$> beta cnd <*> go thn <*> go els
       Let binder rhs body ->
         go rhs >>= \case
           Var bound -> do

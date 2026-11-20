@@ -1,6 +1,6 @@
 module Middleend.Closure (Closure (..), Exp (..), Captured (..), FunDef (..), Program (..), closureConvert, freeVars) where
 
-import Basic (Binder (..), Cmp, FunBind (..), PrimOp (..))
+import Basic (Binder (..), FunBind (..), PrimOp (..))
 import Control.Monad (forM)
 import Data.Bifunctor (Bifunctor (second), first)
 import Data.Functor (($>))
@@ -34,7 +34,7 @@ data Exp
   | Float Float
   | Var Id
   | PrimOp (PrimOp Id)
-  | If Cmp Id Id Exp Exp
+  | If Id Exp Exp
   | Let (Binder Id Type) Exp Exp
   | LetTuple [Binder Id Type] Id Exp
   | LetCls (Binder Id Type) Closure Exp
@@ -50,7 +50,7 @@ instance Pretty Exp where
     Float float -> pretty float
     Var ident -> pretty ident
     PrimOp op -> pretty op
-    If cmp lhs rhs thn els -> P.ifThenElse (pretty lhs <+> pretty cmp <+> pretty rhs) (pretty thn) (pretty els)
+    If cnd thn els -> P.ifThenElse (pretty cnd) (pretty thn) (pretty els)
     Let binder rhs body -> P.letIn (pretty binder) (pretty rhs) (pretty body)
     LetTuple binders rhs body -> P.letIn (tupled (pretty <$> binders)) (pretty rhs) (pretty body)
     LetCls binder closure body -> P.letIn (pretty binder) (pretty closure) (pretty body)
@@ -104,7 +104,7 @@ freeVars = \case
   (Unit; Bool {}; Int {}; Float {}) -> S.empty
   Var ident -> S.singleton ident
   PrimOp op -> foldMap S.singleton op
-  If _ lhs rhs thn els -> S.singleton lhs <> S.singleton rhs <> freeVars thn <> freeVars els
+  If cnd thn els -> S.singleton cnd <> freeVars thn <> freeVars els
   Let binder rhs body -> S.delete binder.name (freeVars rhs <> freeVars body)
   LetTuple binders rhs body -> (S.singleton rhs <> freeVars body) S.\\ S.fromList ((.name) <$> binders)
   LetCls binder Closure {actualFv} body -> S.delete binder.name (S.union (S.fromList ((.name) <$> actualFv)) (freeVars body))
@@ -122,7 +122,7 @@ knownFuns statics kexp = S.map (.binder) $ stabilize monotonic top
       where
         go = \case
           (K.Unit; K.Bool {}; K.Int {}; K.Float {}; K.Var {}; K.PrimOp {}; K.App {}) -> S.empty
-          K.If _ _ _ thn els -> S.union (go thn) (go els)
+          K.If _ thn els -> S.union (go thn) (go els)
           K.Let _ rhs body -> go rhs <> go body
           K.LetTuple _ _ body -> go body
           K.LetRec funbind body -> go funbind.rhs <> S.insert (first (.name) funbind) (go body)
@@ -135,7 +135,7 @@ knownFuns statics kexp = S.map (.binder) $ stabilize monotonic top
           (K.Unit; K.Bool {}; K.Int {}; K.Float {}) -> S.empty
           K.Var ident -> S.singleton ident
           K.PrimOp op -> foldMap S.singleton op
-          K.If _ lhs rhs thn els -> S.fromList [lhs, rhs] <> go thn <> go els
+          K.If cnd thn els -> S.singleton cnd <> go thn <> go els
           K.Let binder rhs body -> go rhs <> (S.delete binder.name (go body))
           K.LetRec FunBind {binder, params, rhs} body ->
             if binder.name `S.member` fvBody
@@ -180,7 +180,7 @@ closureConvert kexp = do
       K.Float float -> pure $ Float float
       K.Var ident -> pure $ Var ident
       K.PrimOp op -> pure $ PrimOp op
-      K.If cmp lhs rhs thn els -> If cmp lhs rhs <$> go thn <*> go els
+      K.If cnd thn els -> If cnd <$> go thn <*> go els
       K.Let binder rhs body -> Let binder <$> go rhs <*> local (with binder) (go body)
       K.LetRec FunBind {binder, params, rhs} body -> do
         rhs' <- local (foldMap with (binder : params)) (go rhs)

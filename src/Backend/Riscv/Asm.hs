@@ -72,6 +72,9 @@ data Inst (c :: RegClass) x f where
   Sub :: x -> x -> Inst GPR x f
   Slli :: x -> Int -> Inst GPR x f
   Srai :: x -> Int -> Inst GPR x f
+  Slt :: x -> x -> Inst GPR x f
+  Seqz :: x -> Inst GPR x f
+  Snez :: x -> Inst GPR x f
   If :: Rel -> x -> x -> Block c x f -> Block c x f -> Inst c x f
   Lw :: Int -> x -> Inst GPR x f
   Restore :: Id -> Inst GPR x f
@@ -118,6 +121,9 @@ instance (Pretty x, Pretty f) => Pretty (Inst c x f) where
     Sub rs1 rs2 -> P.insn "sub" [pretty rs1, pretty rs2]
     Slli rs imm -> P.insn "slli" [pretty rs, pretty imm]
     Srai rs imm -> P.insn "srai" [pretty rs, pretty imm]
+    Slt rs1 rs2 -> P.insn "slt" [pretty rs1, pretty rs2]
+    Seqz rs -> P.insn "seqz" [pretty rs]
+    Snez rs -> P.insn "snez" [pretty rs]
     If rel rs1 rs2 thn els -> P.ifThenElse (pretty rs1 <+> pretty (ICmp rel) <+> pretty rs2) (pretty thn) (pretty els)
     Lw offset base -> P.insn "lw" [P.mem offset base]
     Restore ident -> P.insn "restore" [pretty ident]
