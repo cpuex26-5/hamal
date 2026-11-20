@@ -1,4 +1,4 @@
-module Pretty (letIn, ifThenElse, braced, insn, mem, call, paragraphs) where
+module Pretty (letIn, ifThenElse, braced, insn, mem, call, paragraphs, stacked) where
 
 import Prettyprinter (Doc, Pretty, align, comma, concatWith, encloseSep, flatAlt, group, hardline, hsep, line, nest, parens, pretty, punctuate, surround, tupled, (<+>))
 
@@ -24,3 +24,6 @@ call op callee xargs fargs = op <+> callee <+> tupled (pretty <$> xargs) <+> tup
 
 paragraphs :: [Doc ann] -> Doc ann
 paragraphs = concatWith (surround (hardline <> hardline))
+
+stacked :: [Doc ann] -> Doc ann
+stacked = concatWith (surround hardline)
