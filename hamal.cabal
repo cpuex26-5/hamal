@@ -51,6 +51,8 @@ library
   exposed-modules:
     Backend.Riscv.Asm
     Backend.Riscv.Emit
+    Backend.Riscv.Lint.Asm
+    Backend.Riscv.Lint.RegAlloc
     Backend.Riscv.RegAlloc
     Backend.Riscv.Virtual
     Basic

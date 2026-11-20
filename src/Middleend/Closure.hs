@@ -112,11 +112,13 @@ freeVars = \case
   AppCls cls args -> S.fromList $ cls : args
 
 knownFuns :: S.Set Id -> K.Exp -> S.Set Id
-knownFuns statics kexp = S.map (.binder) $ stabilize monotonic top
+knownFuns statics kexp = S.map (.binder) $ fixpoint step top
   where
-    stabilize f x
-      | f x == x = x
-      | otherwise = stabilize f (f x)
+    fixpoint f x
+      | x' == x = x
+      | otherwise = fixpoint f x'
+      where
+        x' = f x
 
     top = go kexp
       where
@@ -127,7 +129,7 @@ knownFuns statics kexp = S.map (.binder) $ stabilize monotonic top
           K.LetTuple _ _ body -> go body
           K.LetRec funbind body -> go funbind.rhs <> S.insert (first (.name) funbind) (go body)
 
-    monotonic known = S.filter (\FunBind {params, rhs} -> fvK known rhs `S.isSubsetOf` S.fromList params) known
+    step known = S.filter (\FunBind {params, rhs} -> fvK known rhs `S.isSubsetOf` S.fromList params) known
     fvK known expr = go expr S.\\ statics
       where
         isKnown f = f `S.member` S.map (.binder) known

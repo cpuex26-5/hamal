@@ -1,7 +1,8 @@
-module Backend.Riscv.Asm (RegClass (..), SingClass (..), SomeClass (..), Operand (..), Block (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..)) where
+module Backend.Riscv.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId, Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..)) where
 
 import Basic (Rel)
 import Buildable (Buildable (..))
+import Data.Bifunctor.TH (deriveBifoldable)
 import Data.ByteString.Builder (string7)
 import Data.Char (toLower)
 import Data.Map.Strict qualified as M
@@ -66,7 +67,7 @@ prettyBlock label Block {xparams, fparams, body, term} =
 -- Callee
 
 data Callee x = Direct Label | Indirect x
-  deriving stock (Show)
+  deriving stock (Show, Functor, Foldable, Traversable)
 
 instance (Pretty x) => Pretty (Callee x) where
   pretty = \case
@@ -330,3 +331,7 @@ instance Pretty XReg where
 
 instance Pretty FReg where
   pretty = pretty . fmap toLower . show
+
+deriveBifoldable ''Operand
+deriveBifoldable ''Terminator
+deriveBifoldable ''Inst
