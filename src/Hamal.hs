@@ -133,7 +133,7 @@ invariants = \case
 postconditions :: Stage a -> [Lint a]
 postconditions = \case
   SBeta _ -> [betaNormal]
-  -- SAssoc _ -> [assocNormal]
+  SAssoc _ -> [assocNormal]
   _ -> []
 
 stage :: (Show a, Inspect :> es, Error CompileError :> es) => Stage a -> Eff es a -> Eff es a
