@@ -19,7 +19,9 @@ import System.IO (hPrint, hPutStrLn)
 import Text.Pretty.Simple qualified as P
 
 runInspect :: (IOE :> es) => Options -> Eff (Inspect : es) a -> Eff es a
-runInspect opts = interpret_ \(Inspect s x) ->
+runInspect opts = interpret_ \(Inspect s x) -> do
+  when opts.lint $ do
+    pure ()
   when (phase s `S.member` opts.dumps) $ do
     let prologue = \case
           Nothing -> liftIO $ hPutStrLn stderr $ "==================== " <> phaseName (phase s) <> " ===================="

@@ -7,15 +7,19 @@ import Options.Applicative (Parser, auto, flag', help, long, metavar, option, sh
 
 data Options = Options
   { verbose :: Bool
+  , lint :: Bool
   , iter :: Int
   , dumps :: S.Set Phase
   }
 
 optionsP :: Parser Options
-optionsP = Options <$> verboseP <*> iterP <*> dumpsP
+optionsP = Options <$> verboseP <*> lintP <*> iterP <*> dumpsP
 
 verboseP :: Parser Bool
 verboseP = switch $ short 'v' <> long "verbose" <> help "show log"
+
+lintP :: Parser Bool
+lintP = switch $ short 'l' <> long "lint" <> help "enable dynamic linter in the pass"
 
 iterP :: Parser Int
 iterP = option auto (long "iter" <> help "# of optimizing iterations" <> showDefault <> value 1000 <> metavar "n")
