@@ -21,6 +21,8 @@ import Middleend.Closure (closureConvert)
 import Middleend.Closure qualified as C
 import Middleend.KNormal (kNormal)
 import Middleend.KNormal qualified as K
+import Middleend.Lint.Closure (closedFunDef, closedMain)
+import Middleend.Lint.KNormal (assocNormal, betaNormal, uniqueBinding, wellScoped)
 import Middleend.Opt.Assoc (assocLet)
 import Middleend.Opt.Beta (betaConvert)
 import Middleend.Opt.ConstFold (constFold)
@@ -107,20 +109,32 @@ instance Pretty CompileError where
     LintError p vs -> "lint failed after" <+> pretty (phaseName p) <> line <> vsep (pretty <$> vs)
 
 lints :: Stage a -> [Lint a]
-lints = \case
+lints s = invariants s <> postconditions s
+
+invariants :: Stage a -> [Lint a]
+invariants = \case
   SParsed -> []
   STyped -> []
-  SKNormal -> []
-  STupleFlatten _ -> []
-  SBeta _ -> []
-  SAssoc _ -> []
-  SConstRemat _ -> []
-  SConstFold _ -> []
-  SElim _ -> []
-  SOptimized -> []
-  SClosure -> []
+  SKNormal -> kInvariants
+  STupleFlatten _ -> kInvariants
+  SBeta _ -> kInvariants
+  SAssoc _ -> kInvariants
+  SConstRemat _ -> kInvariants
+  SConstFold _ -> kInvariants
+  SElim _ -> kInvariants
+  SOptimized -> kInvariants
+  SClosure -> cInvariants
   SVirtual -> []
   SRegAlloc -> []
+  where
+    kInvariants = [uniqueBinding, wellScoped]
+    cInvariants = [closedFunDef, closedMain]
+
+postconditions :: Stage a -> [Lint a]
+postconditions = \case
+  SBeta _ -> [betaNormal]
+  -- SAssoc _ -> [assocNormal]
+  _ -> []
 
 stage :: (Show a, Inspect :> es, Error CompileError :> es) => Stage a -> Eff es a -> Eff es a
 stage s m = do

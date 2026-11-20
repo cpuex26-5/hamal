@@ -1,0 +1,49 @@
+module Middleend.Lint.KNormal (assocNormal, betaNormal, uniqueBinding, wellScoped) where
+
+import Basic (Binder (..), FunBind (..))
+import Data.Foldable (toList)
+import Data.Map.Strict qualified as M
+import Data.Set qualified as S
+import Lint (Lint, Violation (Violation))
+import Middleend.KNormal (Exp (..))
+
+universe :: Exp -> [Exp]
+universe e =
+  e : case e of
+    (Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}) -> []
+    If _ thn els -> universe thn <> universe els
+    Let _ rhs body -> universe rhs <> universe body
+    LetRec FunBind {rhs} body -> universe rhs <> universe body
+    LetTuple _ _ body -> universe body
+
+assocNormal :: Lint Exp
+assocNormal e = [Violation "let in rhs" b.name | Let b (Let {}; LetRec {}; LetTuple {}) _ <- universe e]
+
+betaNormal :: Lint Exp
+betaNormal e = [Violation "let-bound var" b.name | Let b (Var _) _ <- universe e]
+
+uniqueBinding :: Lint Exp
+uniqueBinding e = [Violation "rebound" u | (u, n) <- M.toList counts, n > (1 :: Int)]
+  where
+    counts = M.fromListWith (+) [(b, 1) | b <- foldMap binders (universe e)]
+    binders = \case
+      Let b _ _ -> [b]
+      LetRec fb _ -> fb.binder : fb.params
+      LetTuple bs _ _ -> bs
+      _ -> []
+
+wellScoped :: Lint Exp
+wellScoped = go S.empty
+  where
+    unbound env x = [Violation "unbound" x | not (x `S.member` env)]
+    go env = \case
+      (Unit; Bool {}; Int {}; Float {}) -> []
+      Var x -> unbound env x
+      PrimOp op -> concatMap (toList . unbound env) op
+      If cnd thn els -> unbound env cnd <> go env thn <> go env els
+      Let Binder {name} rhs body -> go env rhs <> go (S.insert name env) body
+      LetRec FunBind {binder, params, rhs} body -> go (S.fromList [name | Binder {name} <- binder : params] `S.union` env) rhs <> go (S.insert binder.name env) body
+      LetTuple binders rhs body -> unbound env rhs <> go (S.fromList [name | Binder {name} <- binders] `S.union` env) body
+      App fun args -> concatMap (unbound env) (fun : args)
+
+-- TODO: type check

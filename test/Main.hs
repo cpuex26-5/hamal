@@ -47,7 +47,7 @@ execute :: [FilePath] -> Maybe FilePath -> IO Run
 execute mls input = withSystemTempDirectory "hamal" \dir -> do
   let file ext = dir </> "prog" <> ext
   src <- BL.intercalate "\n" <$> traverse BL.readFile ("runtime/prelude.ml" : mls)
-  BL.writeFile (file ".s") =<< invoke "hamal" [] src
+  BL.writeFile (file ".s") =<< invoke "hamal" ["--lint"] src
   -- TODO: original asm
   _ <- invoke "riscv64-unknown-elf-as" ["-march=rv32if", "-mabi=ilp32", file ".s", "-o", file ".o"] ""
   _ <- invoke "riscv64-unknown-elf-ld" ["-m", "elf32lriscv", "-Ttext=0", "-e", "0", file ".o", "-o", file ".elf"] ""

@@ -66,6 +66,8 @@ library
     Log
     Middleend.Closure
     Middleend.KNormal
+    Middleend.Lint.Closure
+    Middleend.Lint.KNormal
     Middleend.Opt.Assoc
     Middleend.Opt.Beta
     Middleend.Opt.ConstFold
