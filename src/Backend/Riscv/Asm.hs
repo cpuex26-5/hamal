@@ -1,4 +1,4 @@
-module Backend.Riscv.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId, Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..)) where
+module Backend.Riscv.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..)) where
 
 import Basic (Rel)
 import Buildable (Buildable (..))
@@ -9,8 +9,6 @@ import Data.Map.Strict qualified as M
 import Name (Id, Label)
 import Pretty qualified as P
 import Prettyprinter (Doc, Pretty (..), align, brackets, nest, tupled, (<+>))
-
--- RegClass
 
 data RegClass = GPR | FPR | Void
   deriving stock (Show, Eq)
@@ -23,28 +21,6 @@ data SingClass (c :: RegClass) where
 data SomeClass where
   SomeClass :: SingClass c -> SomeClass
 
-deriving stock instance Show (SingClass c)
-
-instance Pretty (SingClass c) where
-  pretty = \case
-    SGPR -> "gpr"
-    SFPR -> "fpr"
-    SVoid -> "void"
-
--- Operand
-
-data Operand (c :: RegClass) x f where
-  OpX :: x -> Operand GPR x f
-  OpF :: f -> Operand FPR x f
-
-deriving stock instance (Show x, Show f) => Show (Operand c x f)
-
-instance (Pretty x, Pretty f) => Pretty (Operand c x f) where
-  pretty (OpX x) = pretty x
-  pretty (OpF f) = pretty f
-
--- Block
-
 newtype BlockId = BlockId Id
   deriving newtype (Eq, Ord, Show)
 
@@ -54,27 +30,11 @@ data Block (c :: RegClass) x f = Block
   , body :: [Stmt x f]
   , term :: Terminator c x f
   }
+  deriving stock (Show)
 
-deriving stock instance (Show x, Show f) => Show (Block c x f)
-
-instance Pretty BlockId where
-  pretty (BlockId ident) = "^" <> pretty ident
-
-prettyBlock :: (Pretty x, Pretty f) => BlockId -> Block c x f -> Doc ann
-prettyBlock label Block {xparams, fparams, body, term} =
-  nest 2 . P.stacked $ (withArgs label xparams fparams <> ":") : (pretty <$> body) <> [pretty term]
-
--- Callee
-
-data Callee x = Direct Label | Indirect x
-  deriving stock (Show, Functor, Foldable, Traversable)
-
-instance (Pretty x) => Pretty (Callee x) where
-  pretty = \case
-    Direct label -> pretty label
-    Indirect code -> pretty code
-
--- Slot
+data Operand (c :: RegClass) x f where
+  OpX :: x -> Operand GPR x f
+  OpF :: f -> Operand FPR x f
 
 data Slot
   = SpillSlot Int
@@ -82,29 +42,13 @@ data Slot
   | Outgoing Int
   deriving stock (Show)
 
-instance Pretty Slot where
-  pretty = \case
-    SpillSlot n -> brackets ("spill" <+> pretty n)
-    Incoming n -> brackets ("in" <+> pretty n)
-    Outgoing n -> brackets ("out" <+> pretty n)
-
--- Stmt
-
 data Stmt x f where
   Let :: Maybe (Operand c x f) -> Inst c x f -> Stmt x f
   Spill :: Slot -> Operand c XReg FReg -> Stmt XReg FReg
   Reload :: Operand c XReg FReg -> Slot -> Stmt XReg FReg
 
-deriving stock instance (Show x, Show f) => Show (Stmt x f)
-
-instance (Pretty x, Pretty f) => Pretty (Stmt x f) where
-  pretty = \case
-    Let Nothing inst -> pretty inst
-    Let (Just dst) inst -> pretty dst <+> "<-" <+> align (pretty inst)
-    Spill slot src -> pretty slot <+> "<-" <+> pretty src
-    Reload dst slot -> pretty dst <+> "<-" <+> pretty slot
-
--- Terminator
+data Callee x = Direct Label | Indirect x
+  deriving stock (Show, Functor, Foldable, Traversable)
 
 data Terminator (c :: RegClass) x f where
   Jump :: BlockId -> [x] -> [f] -> Terminator c x f
@@ -113,48 +57,6 @@ data Terminator (c :: RegClass) x f where
   RetUnit :: Terminator Void x f
   TailCall :: Callee x -> [x] -> [f] -> Terminator c x f
   Halt :: Terminator Void x f
-
-deriving stock instance (Show x, Show f) => Show (Terminator c x f)
-
-instance (Pretty x, Pretty f) => Pretty (Terminator c x f) where
-  pretty = \case
-    Jump target xargs fargs -> "jump" <+> withArgs target xargs fargs
-    Br rel lhs rhs thn els -> P.insn "br" [pretty lhs <+> pretty rel <+> pretty rhs, pretty thn, pretty els]
-    Ret src -> "ret" <+> pretty src
-    RetUnit -> "ret"
-    TailCall callee xargs fargs -> P.call "tailcall" (pretty callee) xargs fargs
-    Halt -> "halt"
-
-withArgs :: (Pretty x, Pretty f) => BlockId -> [x] -> [f] -> Doc ann
-withArgs target xargs fargs = pretty target <+> tupled (pretty <$> xargs) <+> tupled (pretty <$> fargs)
-
--- FunDef
-
-data FunDef x f where
-  FunDef ::
-    { label :: Label
-    , ret :: SingClass c
-    , entry :: BlockId
-    , blocks :: M.Map BlockId (Block c x f)
-    } ->
-    FunDef x f
-
-deriving stock instance (Show x, Show f) => Show (FunDef x f)
-
-instance (Pretty x, Pretty f) => Pretty (FunDef x f) where
-  pretty FunDef {label, ret, entry, blocks} =
-    nest 2 . P.stacked $ header : (uncurry prettyBlock <$> entryFirst)
-    where
-      header =
-        "fundef"
-          <+> pretty label
-          <+> "->"
-          <+> pretty ret
-          <+> "="
-      entryFirst =
-        maybe id (\b -> ((entry, b) :)) (M.lookup entry blocks) (M.toList (M.delete entry blocks))
-
--- Inst
 
 data Inst (c :: RegClass) x f where
   -- Common
@@ -198,47 +100,14 @@ data Inst (c :: RegClass) x f where
   FloatOfBits :: x -> Inst FPR x f
   BitsOfFloat :: f -> Inst GPR x f
 
-deriving stock instance (Show x, Show f) => Show (Inst c x f)
-
-instance (Pretty x, Pretty f) => Pretty (Inst c x f) where
-  pretty = \case
-    Mv rs -> P.insn "mv" [pretty rs]
-    Store rs offset base -> P.insn "store" [pretty rs, P.mem offset base]
-    Call callee xargs fargs -> P.call "call" (pretty callee) xargs fargs
-    Alloc size -> P.insn "alloc" [pretty size]
-    AllocDyn size -> P.insn "allocdyn" [pretty size]
-    In base -> P.insn "in" [pretty base]
-    Out base rs -> P.insn "out" [pretty base, pretty rs]
-    Li imm -> P.insn "li" [pretty imm]
-    La label -> P.insn "la" [pretty label]
-    Lw offset base -> P.insn "lw" [P.mem offset base]
-    Neg rs -> P.insn "neg" [pretty rs]
-    Add rs1 rs2 -> P.insn "add" [pretty rs1, pretty rs2]
-    Addi rs imm -> P.insn "addi" [pretty rs, pretty imm]
-    Xor rs1 rs2 -> P.insn "xor" [pretty rs1, pretty rs2]
-    Xori rs imm -> P.insn "xori" [pretty rs, pretty imm]
-    Sub rs1 rs2 -> P.insn "sub" [pretty rs1, pretty rs2]
-    Slli rs imm -> P.insn "slli" [pretty rs, pretty imm]
-    Srai rs imm -> P.insn "srai" [pretty rs, pretty imm]
-    Slt rs1 rs2 -> P.insn "slt" [pretty rs1, pretty rs2]
-    Seqz rs -> P.insn "seqz" [pretty rs]
-    Snez rs -> P.insn "snez" [pretty rs]
-    FLw offset base -> P.insn "flw" [P.mem offset base]
-    FAdd rs1 rs2 -> P.insn "fadd" [pretty rs1, pretty rs2]
-    FNeg rs -> P.insn "fneg" [pretty rs]
-    FSub rs1 rs2 -> P.insn "fsub" [pretty rs1, pretty rs2]
-    FMul rs1 rs2 -> P.insn "fmul" [pretty rs1, pretty rs2]
-    FDiv rs1 rs2 -> P.insn "fdiv" [pretty rs1, pretty rs2]
-    Feq rs1 rs2 -> P.insn "feq" [pretty rs1, pretty rs2]
-    Flt rs1 rs2 -> P.insn "flt" [pretty rs1, pretty rs2]
-    Fle rs1 rs2 -> P.insn "fle" [pretty rs1, pretty rs2]
-    FSqrt rs -> P.insn "fsqrt" [pretty rs]
-    FAbs rs -> P.insn "fabs" [pretty rs]
-    -- Floor rs -> P.insn "floor" [pretty rs]
-    FloatOfInt rs -> P.insn "float_of_int" [pretty rs]
-    IntOfFloat rs -> P.insn "int_of_float" [pretty rs]
-    FloatOfBits rs -> P.insn "float_of_bits" [pretty rs]
-    BitsOfFloat rs -> P.insn "bits_of_float" [pretty rs]
+data FunDef x f where
+  FunDef ::
+    { label :: Label
+    , ret :: SingClass c
+    , entry :: BlockId
+    , blocks :: M.Map BlockId (Block c x f)
+    } ->
+    FunDef x f
 
 data Program x f = Program
   { heapBase :: Int
@@ -246,9 +115,6 @@ data Program x f = Program
   , main :: FunDef x f
   }
   deriving stock (Show)
-
-instance (Pretty x, Pretty f) => Pretty (Program x f) where
-  pretty (Program _ fundefs main) = P.paragraphs (pretty <$> fundefs <> [main])
 
 data XReg
   = Zero
@@ -319,6 +185,121 @@ data FReg
   | Ft10
   | Ft11
   deriving stock (Show, Eq, Enum)
+
+deriving stock instance Show (SingClass c)
+
+deriving stock instance (Show x, Show f) => Show (Operand c x f)
+
+deriving stock instance (Show x, Show f) => Show (Stmt x f)
+
+deriving stock instance (Show x, Show f) => Show (Terminator c x f)
+
+deriving stock instance (Show x, Show f) => Show (FunDef x f)
+
+deriving stock instance (Show x, Show f) => Show (Inst c x f)
+
+instance Pretty (SingClass c) where
+  pretty = \case
+    SGPR -> "gpr"
+    SFPR -> "fpr"
+    SVoid -> "void"
+
+instance (Pretty x, Pretty f) => Pretty (Operand c x f) where
+  pretty (OpX x) = pretty x
+  pretty (OpF f) = pretty f
+
+instance Pretty BlockId where
+  pretty (BlockId ident) = "^" <> pretty ident
+
+prettyBlock :: (Pretty x, Pretty f) => BlockId -> Block c x f -> Doc ann
+prettyBlock label Block {xparams, fparams, body, term} =
+  nest 2 . P.stacked $ (withArgs label xparams fparams <> ":") : (pretty <$> body) <> [pretty term]
+
+instance (Pretty x) => Pretty (Callee x) where
+  pretty = \case
+    Direct label -> pretty label
+    Indirect code -> pretty code
+
+instance Pretty Slot where
+  pretty = \case
+    SpillSlot n -> brackets ("spill" <+> pretty n)
+    Incoming n -> brackets ("in" <+> pretty n)
+    Outgoing n -> brackets ("out" <+> pretty n)
+
+instance (Pretty x, Pretty f) => Pretty (Stmt x f) where
+  pretty = \case
+    Let Nothing inst -> pretty inst
+    Let (Just dst) inst -> pretty dst <+> "<-" <+> align (pretty inst)
+    Spill slot src -> pretty slot <+> "<-" <+> pretty src
+    Reload dst slot -> pretty dst <+> "<-" <+> pretty slot
+
+instance (Pretty x, Pretty f) => Pretty (Terminator c x f) where
+  pretty = \case
+    Jump target xargs fargs -> "jump" <+> withArgs target xargs fargs
+    Br rel lhs rhs thn els -> P.insn "br" [pretty lhs <+> pretty rel <+> pretty rhs, pretty thn, pretty els]
+    Ret src -> "ret" <+> pretty src
+    RetUnit -> "ret"
+    TailCall callee xargs fargs -> P.call "tailcall" (pretty callee) xargs fargs
+    Halt -> "halt"
+
+withArgs :: (Pretty x, Pretty f) => BlockId -> [x] -> [f] -> Doc ann
+withArgs target xargs fargs = pretty target <+> tupled (pretty <$> xargs) <+> tupled (pretty <$> fargs)
+
+instance (Pretty x, Pretty f) => Pretty (FunDef x f) where
+  pretty FunDef {label, ret, entry, blocks} =
+    nest 2 . P.stacked $ header : (uncurry prettyBlock <$> entryFirst)
+    where
+      header =
+        "fundef"
+          <+> pretty label
+          <+> "->"
+          <+> pretty ret
+          <+> "="
+      entryFirst =
+        maybe id (\b -> ((entry, b) :)) (M.lookup entry blocks) (M.toList (M.delete entry blocks))
+
+instance (Pretty x, Pretty f) => Pretty (Inst c x f) where
+  pretty = \case
+    Mv rs -> P.insn "mv" [pretty rs]
+    Store rs offset base -> P.insn "store" [pretty rs, P.mem offset base]
+    Call callee xargs fargs -> P.call "call" (pretty callee) xargs fargs
+    Alloc size -> P.insn "alloc" [pretty size]
+    AllocDyn size -> P.insn "allocdyn" [pretty size]
+    In base -> P.insn "in" [pretty base]
+    Out base rs -> P.insn "out" [pretty base, pretty rs]
+    Li imm -> P.insn "li" [pretty imm]
+    La label -> P.insn "la" [pretty label]
+    Lw offset base -> P.insn "lw" [P.mem offset base]
+    Neg rs -> P.insn "neg" [pretty rs]
+    Add rs1 rs2 -> P.insn "add" [pretty rs1, pretty rs2]
+    Addi rs imm -> P.insn "addi" [pretty rs, pretty imm]
+    Xor rs1 rs2 -> P.insn "xor" [pretty rs1, pretty rs2]
+    Xori rs imm -> P.insn "xori" [pretty rs, pretty imm]
+    Sub rs1 rs2 -> P.insn "sub" [pretty rs1, pretty rs2]
+    Slli rs imm -> P.insn "slli" [pretty rs, pretty imm]
+    Srai rs imm -> P.insn "srai" [pretty rs, pretty imm]
+    Slt rs1 rs2 -> P.insn "slt" [pretty rs1, pretty rs2]
+    Seqz rs -> P.insn "seqz" [pretty rs]
+    Snez rs -> P.insn "snez" [pretty rs]
+    FLw offset base -> P.insn "flw" [P.mem offset base]
+    FAdd rs1 rs2 -> P.insn "fadd" [pretty rs1, pretty rs2]
+    FNeg rs -> P.insn "fneg" [pretty rs]
+    FSub rs1 rs2 -> P.insn "fsub" [pretty rs1, pretty rs2]
+    FMul rs1 rs2 -> P.insn "fmul" [pretty rs1, pretty rs2]
+    FDiv rs1 rs2 -> P.insn "fdiv" [pretty rs1, pretty rs2]
+    Feq rs1 rs2 -> P.insn "feq" [pretty rs1, pretty rs2]
+    Flt rs1 rs2 -> P.insn "flt" [pretty rs1, pretty rs2]
+    Fle rs1 rs2 -> P.insn "fle" [pretty rs1, pretty rs2]
+    FSqrt rs -> P.insn "fsqrt" [pretty rs]
+    FAbs rs -> P.insn "fabs" [pretty rs]
+    -- Floor rs -> P.insn "floor" [pretty rs]
+    FloatOfInt rs -> P.insn "float_of_int" [pretty rs]
+    IntOfFloat rs -> P.insn "int_of_float" [pretty rs]
+    FloatOfBits rs -> P.insn "float_of_bits" [pretty rs]
+    BitsOfFloat rs -> P.insn "bits_of_float" [pretty rs]
+
+instance (Pretty x, Pretty f) => Pretty (Program x f) where
+  pretty (Program _ fundefs main) = P.paragraphs (pretty <$> fundefs <> [main])
 
 instance Buildable XReg where
   build = string7 . fmap toLower . show
