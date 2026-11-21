@@ -1,4 +1,4 @@
-module Name (Symbol, Id, Label (..), Fresh, fresh, refresh, runFresh, freshI) where
+module Name (Symbol, Id, Label (..), Fresh, fresh, refresh, runFresh) where
 
 import Buildable (Buildable (..))
 import Data.ByteString.Builder (intDec, shortByteString)
@@ -47,6 +47,3 @@ fresh hint = refresh Id {hint, unique = 0}
 
 refresh :: (Fresh :> es) => Id -> Eff es Id
 refresh name = stateStaticRep \(Counter n) -> (name {unique = n}, Counter (n + 1))
-
-freshI :: (Fresh :> es) => Eff es Int
-freshI = stateStaticRep \(Counter n) -> (n, Counter (n + 1))

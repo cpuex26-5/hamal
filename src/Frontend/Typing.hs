@@ -17,7 +17,7 @@ import Effectful.Reader.Static (Reader, asks, local, runReader)
 import Effectful.State.Static.Local (State, get, modify, runState)
 import Frontend.SrcSpan (SrcSpan)
 import Frontend.Syntax qualified as S
-import Name (Fresh, Symbol, freshI)
+import Name (Fresh, Id, Symbol, fresh)
 import Type qualified as T
 
 data TypeError
@@ -28,13 +28,13 @@ data TypeError
   | BuiltinArity SrcSpan Symbol Int Int
   deriving stock (Show, Eq)
 
-newtype TyVar = TyVar Int
+newtype TyVar = TyVar Id
   deriving newtype (Show, Eq, Ord)
 
 type Typing = T.TypeF TyVar
 
 freshTy :: (Fresh :> es) => Eff es Typing
-freshTy = T.Var . TyVar <$> freshI
+freshTy = T.Var . TyVar <$> fresh "t"
 
 type Subst = M.Map TyVar Typing
 
