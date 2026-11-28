@@ -218,7 +218,7 @@ vPrimOp c k = \case
     emit $ Let (Just (OpF casted)) (FloatOfInt rounded)
     emit $ Let (Just (OpX flag)) (Fle casted f)
     emit $ Let (Just (OpX zero)) (Li 0)
-    pure (Br Neq flag zero join withDec)
+    pure (Br Neq flag zero keep withDec)
   B.Set cmp lhs rhs | Refl <- expect c SGPR -> case cmp of
     B.ICmp rel -> case rel of
       Eq -> via Seqz (Xor lhs rhs)
