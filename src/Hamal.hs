@@ -1,8 +1,9 @@
 module Hamal (Inspect (..), Phase (..), Stage (..), phase, compile, CompileError (..), phaseName) where
 
-import Backend.Riscv.Asm (FReg, XReg)
-import Backend.Riscv.Asm qualified as V
+import Backend.Riscv.Asm qualified as A
 import Backend.Riscv.Emit (emit)
+import Backend.Riscv.Lint.Asm (liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, ssaNormal)
+import Backend.Riscv.Lint.RegAlloc (noBlockParams)
 import Backend.Riscv.RegAlloc (regAlloc)
 import Backend.Riscv.Virtual (virtualify)
 import Control.Monad (foldM)
@@ -59,8 +60,8 @@ data Stage a where
   SElim :: Int -> Stage K.Exp
   SOptimized :: Stage K.Exp
   SClosure :: Stage C.Program
-  SVirtual :: Stage (V.Program Id Id)
-  SRegAlloc :: Stage (V.Program XReg FReg)
+  SVirtual :: Stage (A.Program Id Id)
+  SRegAlloc :: Stage (A.Program A.XReg A.FReg)
 
 phase :: Stage a -> Phase
 phase = \case
@@ -124,16 +125,19 @@ invariants = \case
   SElim _ -> kInvariants
   SOptimized -> kInvariants
   SClosure -> cInvariants
-  SVirtual -> []
-  SRegAlloc -> []
+  SVirtual -> bInvariants
+  SRegAlloc -> bInvariants
   where
     kInvariants = [uniqueBinding, wellScoped]
     cInvariants = [closedFunDef, closedMain]
+    bInvariants = liftToProgram <$> [noEntryPreds, noCriticalEdges, matchingArity]
 
 postconditions :: Stage a -> [Lint a]
 postconditions = \case
   SBeta _ -> [betaNormal]
   SAssoc _ -> [assocNormal]
+  SVirtual -> [liftToProgram ssaNormal]
+  SRegAlloc -> [liftToProgram noBlockParams]
   _ -> []
 
 stage :: (Show a, Inspect :> es, Error CompileError :> es) => Stage a -> Eff es a -> Eff es a

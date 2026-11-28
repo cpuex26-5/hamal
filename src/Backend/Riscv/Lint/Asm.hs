@@ -1,12 +1,14 @@
-module Backend.Riscv.Lint.Asm (ssaNormal, noEntryPreds, noCriticalEdges, matchingArity) where
+module Backend.Riscv.Lint.Asm (liftToProgram, ssaNormal, noEntryPreds, noCriticalEdges, matchingArity) where
 
-import Backend.Riscv.Asm (Block (..), FunDef (..), Terminator (..))
+import Backend.Riscv.Asm (Block (..), FunDef (..), Program (..), Terminator (..))
 import Backend.Riscv.Cfg (defsOf, dominators, succs, upwardExposed)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Lint (Lint, Violation (Violation))
 import Name (Id)
-import Prettyprinter (Pretty)
+
+liftToProgram :: Lint (FunDef x f) -> Lint (Program x f)
+liftToProgram lint Program {fundefs, main} = concatMap lint (main : fundefs)
 
 ssaNormal :: Lint (FunDef Id Id)
 ssaNormal FunDef {entry, blocks} = uniqueDefs <> defDominatesUse <> noDanglingTargets <> allReachable
@@ -57,10 +59,10 @@ noCriticalEdges FunDef {blocks} =
     brTargets = concat [[thn, els] | (_, Block {term = Br _ _ _ thn els}) <- M.toList blocks]
     preds = M.fromListWith (<>) [(suc, [pre]) | (pre, block) <- M.toList blocks, suc <- succs block]
 
-matchingArity :: (Show x, Pretty x, Show f, Pretty f) => Lint (FunDef x f)
+matchingArity :: Lint (FunDef x f)
 matchingArity FunDef {blocks} =
-  [ Violation "arity mismatch" (src, term)
-  | (src, Block {term = term@(Jump dst xargs fargs)}) <- M.toList blocks
+  [ Violation "arity mismatch" (src, dst)
+  | (src, Block {term = Jump dst xargs fargs}) <- M.toList blocks
   , let (xlen, flen) = params M.! dst
   , xlen /= length xargs || flen /= length fargs
   ]
