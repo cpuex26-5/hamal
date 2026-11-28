@@ -166,8 +166,8 @@ type Env = M.Map Id Type
 
 closureConvert :: (Log :> es) => K.Exp -> Eff es Program
 closureConvert kexp = do
-  (cexp, fundefs) <- runOutput $ runReader @Env M.empty $ go kexp
-  pure $ Program statics heapBase fundefs cexp
+  (main, fundefs) <- runOutput $ runReader @Env M.empty $ go kexp
+  pure $ Program statics heapBase fundefs main
   where
     (heapBase, statics) = staticAlloc kexp
     known = knownFuns (M.keysSet statics) kexp

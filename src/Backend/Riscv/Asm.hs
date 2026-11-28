@@ -1,4 +1,4 @@
-module Backend.Riscv.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..)) where
+module Backend.Riscv.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..), expect) where
 
 import Basic (Rel)
 import Buildable (Buildable (..))
@@ -6,6 +6,8 @@ import Data.Bifunctor.TH (deriveBifoldable)
 import Data.ByteString.Builder (string7)
 import Data.Char (toLower)
 import Data.Map.Strict qualified as M
+import Data.Maybe (fromMaybe)
+import Data.Type.Equality (TestEquality (..), (:~:) (..))
 import Name (Id, Label)
 import Pretty qualified as P
 import Prettyprinter (Doc, Pretty (..), align, brackets, nest, tupled, (<+>))
@@ -21,14 +23,23 @@ data SingClass (c :: RegClass) where
 data SomeClass where
   SomeClass :: SingClass c -> SomeClass
 
+instance TestEquality SingClass where
+  testEquality SGPR SGPR = Just Refl
+  testEquality SFPR SFPR = Just Refl
+  testEquality SVoid SVoid = Just Refl
+  testEquality _ _ = Nothing
+
+expect :: SingClass a -> SingClass b -> a :~: b
+expect a b = fromMaybe (error $ "unreachable(expect): class mismatch " <> show (a, b)) (testEquality a b)
+
 newtype BlockId = BlockId Id
   deriving newtype (Eq, Ord, Show)
 
-data Block (c :: RegClass) x f = Block
+data Block (r :: RegClass) x f = Block
   { xparams :: [x]
   , fparams :: [f]
   , body :: [Stmt x f]
-  , term :: Terminator c x f
+  , term :: Terminator r x f
   }
   deriving stock (Show)
 
@@ -50,12 +61,12 @@ data Stmt x f where
 data Callee x = Direct Label | Indirect x
   deriving stock (Show, Functor, Foldable, Traversable)
 
-data Terminator (c :: RegClass) x f where
-  Jump :: BlockId -> [x] -> [f] -> Terminator c x f
-  Br :: Rel -> x -> x -> BlockId -> BlockId -> Terminator c x f
-  Ret :: Operand c x f -> Terminator c x f
+data Terminator (r :: RegClass) x f where
+  Jump :: BlockId -> [x] -> [f] -> Terminator r x f
+  Br :: Rel -> x -> x -> BlockId -> BlockId -> Terminator r x f
+  Ret :: Operand r x f -> Terminator r x f
   RetUnit :: Terminator Void x f
-  TailCall :: Callee x -> [x] -> [f] -> Terminator c x f
+  TailCall :: Callee x -> [x] -> [f] -> Terminator r x f
   Halt :: Terminator Void x f
 
 data Inst (c :: RegClass) x f where
