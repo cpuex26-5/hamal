@@ -1,6 +1,7 @@
-module Backend.Riscv.Cfg (unwrapOp, succs, dominators, defsOf, upwardExposed) where
+module Backend.Riscv.Cfg (unwrapOp, succs, dominators, defsOf, upwardExposed, revPostOrdering) where
 
 import Backend.Riscv.Asm (Block (..), BlockId, Operand (..), Stmt (..), Terminator (..))
+import Control.Arrow (Arrow (second))
 import Data.Bifoldable (biList)
 import Data.List (mapAccumL)
 import Data.Map.Strict qualified as M
@@ -56,3 +57,13 @@ upwardExposed Block {xparams, fparams, body, term} = S.unions bodyUes <> (termUe
         )
         (S.fromList (xparams <> fparams))
         body
+
+revPostOrdering :: BlockId -> M.Map BlockId (Block c x f) -> [BlockId]
+revPostOrdering entry blocks = reverse $ snd $ go S.empty entry
+  where
+    go seen start =
+      second concat $ mapAccumL postordering seen (succs (blocks M.! start))
+      where
+        postordering s bid
+          | bid `S.member` s = (s, [])
+          | otherwise = let (s', ordered) = go s bid in (s', ordered <> [bid])

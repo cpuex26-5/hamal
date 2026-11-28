@@ -47,10 +47,10 @@ data Operand (c :: RegClass) x f where
   OpX :: x -> Operand GPR x f
   OpF :: f -> Operand FPR x f
 
-data Slot
+newtype Slot
   = SpillSlot Int
-  | Incoming Int
-  | Outgoing Int
+  -- \| Incoming Int
+  -- \| Outgoing Int
   deriving stock (Show)
 
 data Stmt x f where
@@ -234,8 +234,9 @@ instance (Pretty x) => Pretty (Callee x) where
 instance Pretty Slot where
   pretty = \case
     SpillSlot n -> brackets ("spill" <+> pretty n)
-    Incoming n -> brackets ("in" <+> pretty n)
-    Outgoing n -> brackets ("out" <+> pretty n)
+
+-- Incoming n -> brackets ("in" <+> pretty n)
+-- Outgoing n -> brackets ("out" <+> pretty n)
 
 instance (Pretty x, Pretty f) => Pretty (Stmt x f) where
   pretty = \case
