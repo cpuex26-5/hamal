@@ -50,6 +50,7 @@ library
   -- cabal-gild: discover src
   exposed-modules:
     Backend.Riscv.Asm
+    Backend.Riscv.Cfg
     Backend.Riscv.Emit
     Backend.Riscv.Lint.Asm
     Backend.Riscv.Lint.RegAlloc
