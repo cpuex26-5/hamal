@@ -62,8 +62,9 @@ revPostOrdering :: BlockId -> M.Map BlockId (Block c x f) -> [BlockId]
 revPostOrdering entry blocks = reverse $ snd $ go S.empty entry
   where
     go seen start =
-      second concat $ mapAccumL postordering seen (succs (blocks M.! start))
+      second (\l -> concat l <> [start]) $
+        mapAccumL postordering (S.insert start seen) (succs (blocks M.! start))
       where
         postordering s bid
           | bid `S.member` s = (s, [])
-          | otherwise = let (s', ordered) = go s bid in (s', ordered <> [bid])
+          | otherwise = go s bid

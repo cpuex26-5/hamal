@@ -236,7 +236,7 @@ vPrimOp c k = \case
       Ge -> yield c k (Fle rhs lhs)
     where
       via cont inst = do
-        t <- fresh "t"
+        t <- fresh "via"
         emit $ Let (Just (OpX t)) inst
         yield c k (cont t)
   B.Tuple idents | Refl <- expect c SGPR -> do
