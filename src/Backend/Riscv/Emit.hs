@@ -27,7 +27,7 @@ regHp = Gp
 frameOf :: M.Map BlockId (Block c XReg FReg) -> Frame
 frameOf blocks = Frame (size * 4 + 4)
   where
-    size = foldl' max 0 [i | (_, Block {body}) <- M.toList blocks, Spill (SpillSlot i) _ <- body]
+    size = foldl' max 0 [i | (_, Block {body}) <- M.toList blocks, Spill (SpillSlot i) _ <- body] + 1 -- 0-indexed
 
 emitI :: (Writer BB.Builder :> es) => BB.Builder -> [BB.Builder] -> Eff es ()
 emitI op args = tell $ "\t" <> op <> "\t" <> mconcat (intersperse ", " args) <> "\n"
