@@ -92,7 +92,13 @@ allocFun FunDef {label, ret, entry, blocks} =
 
     allocTerm :: Terminator r Id Id -> ([Stmt XReg FReg], Terminator r XReg FReg)
     allocTerm = \case
-      Jump j _ _ -> ([], Jump j [] [])
+      Jump j xargs fargs ->
+        ( concat [[reload (OpX T0) arg, spill prm (OpX T0)] | (arg, prm) <- zip xargs xparams]
+            <> concat [[reload (OpF Ft0) arg, spill prm (OpF Ft0)] | (arg, prm) <- zip fargs fparams]
+        , Jump j [] []
+        )
+        where
+          Block {xparams, fparams} = blocks M.! j
       Br rel lhs rhs thn els -> ([reload (OpX T0) lhs, reload (OpX T1) rhs], Br rel T0 T1 thn els)
       RetUnit -> ([], RetUnit)
       Ret (OpX x) -> let reg = OpX A0 in ([reload reg x], Ret reg)
