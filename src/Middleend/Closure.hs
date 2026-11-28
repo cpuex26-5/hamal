@@ -187,7 +187,7 @@ closureConvert kexp = do
       K.LetRec FunBind {binder, params, rhs} body -> do
         rhs' <- local (foldMap with (binder : params)) (go rhs)
         body' <- local (with binder) (go body)
-        let fv = S.toList $ freeVars rhs' S.\\ M.keysSet statics S.\\ S.fromList ((.name) <$> params)
+        let fv = S.toList $ freeVars rhs' S.\\ M.keysSet statics S.\\ S.fromList (binder.name : ((.name) <$> params))
         typedFv <- local (with binder) $ forM fv \name -> asks (Binder name . lookupM name)
         if binder.name `S.member` freeVars body'
           then do

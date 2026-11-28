@@ -13,7 +13,11 @@ liftToProgram lint Program {fundefs, main} = concatMap lint (main : fundefs)
 ssaNormal :: Lint (FunDef Id Id)
 ssaNormal FunDef {entry, blocks} = uniqueDefs <> defDominatesUse <> noDanglingTargets <> allReachable
   where
-    uniqueDefs = [Violation "redefined" name | (name, n) <- M.toList $ M.fromListWith (+) $ (,1 :: Int) <$> concatMap defsOf blocks, n >= 2]
+    uniqueDefs =
+      [ Violation "redefined" name
+      | (name, n) <- M.toList $ M.fromListWith (+) $ (,1 :: Int) <$> concatMap defsOf blocks
+      , n >= 2
+      ]
 
     visible = M.mapWithKey (\bid doms -> S.fromList $ concatMap defsOf $ M.restrictKeys blocks $ S.delete bid doms) (dominators entry blocks)
     defDominatesUse =

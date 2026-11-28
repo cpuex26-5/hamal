@@ -146,10 +146,10 @@ vExp c k cexp = do
         SomeClass SVoid -> pure ()
       local (M.union (M.fromList [(b.name, classOf b.ty) | b <- binders])) (vExp c k body)
     C.LetCls binder Closure {entry, actualFv} body -> do
-      closure <- fresh "code"
+      code <- fresh "code"
       emit $ Let (operand SGPR binder.name) (Alloc (4 * length actualFv + 4))
-      emit $ Let (operand SGPR closure) (La entry)
-      emit $ Let Nothing (Store (OpX closure) 0 binder.name)
+      emit $ Let (operand SGPR code) (La entry)
+      emit $ Let Nothing (Store (OpX code) 0 binder.name)
       for_ (zip actualFv [4, 8 ..]) \(Binder {name, ty}, offset) -> case classOf ty of
         SomeClass SGPR -> emit $ Let Nothing (Store (OpX name) offset binder.name)
         SomeClass SFPR -> emit $ Let Nothing (Store (OpF name) offset binder.name)
