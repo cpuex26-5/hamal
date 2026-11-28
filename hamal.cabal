@@ -108,8 +108,9 @@ executable hamal
 
   build-depends:
     bytestring,
-    containers,
+    directory,
     effectful-core,
+    filepath,
     hamal,
     optparse-applicative,
     pretty-simple,

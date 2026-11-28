@@ -7,6 +7,7 @@ import Backend.Riscv.Lint.RegAlloc (noBlockParams)
 import Backend.Riscv.RegAlloc (regAlloc)
 import Backend.Riscv.Virtual (virtualify)
 import Control.Monad (foldM)
+import Data.Bool (bool)
 import Data.ByteString.Builder (Builder)
 import Data.ByteString.Lazy.Char8 (ByteString)
 import Effectful (Dispatch (..), DispatchOf, Eff, Effect, (:>))
@@ -140,39 +141,39 @@ postconditions = \case
   SRegAlloc -> [liftToProgram noBlockParams]
   _ -> []
 
-stage :: (Show a, Inspect :> es, Error CompileError :> es) => Stage a -> Eff es a -> Eff es a
-stage s m = do
-  x <- m
-  send (Inspect s x)
-  case foldMap ($ x) (lints s) of
-    [] -> pure x
-    vs -> throwError (LintError (phase s) vs)
-
-compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Int -> ByteString -> Eff es Builder
-compile limit input = runFresh do
+compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Bool -> Int -> ByteString -> Eff es Builder
+compile enableLint limit input = runFresh do
   syntax <- stage SParsed . either (throwError . ParseError) pure $ runAlex input parse
   typed <- stage STyped . runErrorNoCallStackWith (throwError . TypeError) $ typing syntax
   knorm <- stage SKNormal . kNormal $ typed
-  middle <- stage SOptimized $ optimize limit knorm
+  middle <- stage SOptimized $ optimize knorm
   closure <- stage SClosure . closureConvert $ middle
   virtual <- stage SVirtual . virtualify $ closure
   regalloc <- stage SRegAlloc . pure . regAlloc $ virtual
   emit regalloc
-
-optimize :: (Error CompileError :> es, Fresh :> es, Inspect :> es, Log :> es) => Int -> K.Exp -> Eff es K.Exp
-optimize limit = go 1
   where
-    go iter knorm
-      | iter > limit = pure knorm
-      | otherwise = do
-          logMsg $ "iteration #" <> show iter
-          next <- foldM (\e (stg, pass) -> stage (stg iter) $ pass e) knorm passes
-          if knorm == next then pure next else go (iter + 1) next
-    passes =
-      [ -- (STupleFlatten, fmap flattenLetTuple . flattenArgs)
-        (SBeta, betaConvert)
-      , (SAssoc, pure . assocLet)
-      , (SConstRemat, constRemat)
-      , (SConstFold, constFold)
-      , (SElim, elimDeadCode)
-      ]
+    stage :: (Show a, Inspect :> es, Error CompileError :> es) => Stage a -> Eff es a -> Eff es a
+    stage s m = do
+      x <- m
+      send (Inspect s x)
+      case foldMap ($ x) (bool [] (lints s) enableLint) of
+        [] -> pure x
+        vs -> throwError (LintError (phase s) vs)
+
+    optimize :: (Error CompileError :> es, Fresh :> es, Inspect :> es, Log :> es) => K.Exp -> Eff es K.Exp
+    optimize = go 1
+      where
+        go iter knorm
+          | iter > limit = pure knorm
+          | otherwise = do
+              logMsg $ "iteration #" <> show iter
+              next <- foldM (\e (stg, pass) -> stage (stg iter) $ pass e) knorm passes
+              if knorm == next then pure next else go (iter + 1) next
+        passes =
+          [ -- (STupleFlatten, fmap flattenLetTuple . flattenArgs)
+            (SBeta, betaConvert)
+          , (SAssoc, pure . assocLet)
+          , (SConstRemat, constRemat)
+          , (SConstFold, constFold)
+          , (SElim, elimDeadCode)
+          ]
