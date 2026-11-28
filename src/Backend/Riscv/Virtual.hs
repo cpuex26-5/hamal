@@ -241,15 +241,17 @@ vPrimOp c k = \case
         yield c k (cont t)
   B.Tuple idents | Refl <- expect c SGPR -> do
     tuple <- fresh "tuple"
+    emit $ Let (Just (OpX tuple)) (Alloc (4 * length idents))
     classes <- traverse (asks @Env . M.findWithDefault (error "unreachable")) idents
     for_ (zip3 idents classes [0, 4 ..]) \(x, SomeClass c', offset) ->
       for_ (operand c' x) \op ->
         emit $ Let Nothing (Store op offset tuple)
     yield c k (Mv (OpX tuple))
   B.Array size initial | Refl <- expect c SGPR -> do
-    arr <- fresh "arr"
     bytes <- fresh "bytes"
     emit $ Let (Just (OpX bytes)) (Slli size 2)
+    arr <- fresh "arr"
+    emit $ Let (Just (OpX arr)) (AllocDyn bytes)
     fillings <- fill arr size initial
     traverse_ emit fillings
     yield c k (Mv (OpX arr))
@@ -309,9 +311,13 @@ vFunc C.FunDef {binder, params, captured, rhs} = case binder.ty of
   T.Type (T.Fun _ ret) | SomeClass cret <- classOf (T.Type ret) -> do
     statics <- M.toList <$> asks @Statics (`M.restrictKeys` freeVars rhs)
     let formalFv = maybe [] (.formalFv) captured
-        env = M.fromList $ [(b.name, classOf b.ty) | b <- params <> formalFv] <> [(static, SomeClass SGPR) | (static, _) <- statics]
-        (xparams, fparams) = partitionByClass [(b.name, classOf b.ty) | b <- params]
         self = maybe [] (pure . (.self)) captured
+        env =
+          M.fromList $
+            [(name, SomeClass SGPR) | name <- self]
+              <> [(b.name, classOf b.ty) | b <- params <> formalFv]
+              <> [(static, SomeClass SGPR) | (static, _) <- statics]
+        (xparams, fparams) = partitionByClass [(b.name, classOf b.ty) | b <- params]
     entry <- freshBlock "entry"
     blocks <-
       execWriter . runReader env . evalBody $
