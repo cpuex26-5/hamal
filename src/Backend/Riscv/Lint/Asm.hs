@@ -1,7 +1,7 @@
 module Backend.Riscv.Lint.Asm (liftToProgram, ssaNormal, noEntryPreds, noCriticalEdges, matchingArity) where
 
 import Backend.Riscv.Asm (Block (..), FunDef (..), Program (..), Terminator (..))
-import Backend.Riscv.Cfg (defsOf, dominators, succs, upwardExposed)
+import Backend.Riscv.Cfg (defsOf, dominators, reversePostOrder, succs, upwardExposed)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Lint (Lint, Violation (Violation))
@@ -36,14 +36,8 @@ ssaNormal FunDef {entry, blocks} = uniqueDefs <> defDominatesUse <> noDanglingTa
       , dst `S.notMember` allBids
       ]
 
-    reachables = go (S.singleton entry) entry
-      where
-        go rs u =
-          foldl'
-            (\acc v -> if v `S.member` acc then acc else go (S.insert v acc) v)
-            rs
-            (succs (blocks M.! u))
-    allReachable = [Violation "unreachable" bid | (bid, _) <- M.toList blocks, bid `S.notMember` reachables]
+    reachables = S.fromList $ reversePostOrder entry blocks
+    allReachable = [Violation "unreachable" bid | bid <- S.toList $ M.keysSet blocks S.\\ reachables]
 
 noEntryPreds :: Lint (FunDef x f)
 noEntryPreds FunDef {entry, blocks} =

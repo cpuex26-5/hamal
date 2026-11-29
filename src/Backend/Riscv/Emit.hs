@@ -1,7 +1,7 @@
 module Backend.Riscv.Emit (emit) where
 
-import Backend.Riscv.Asm (Block (..), BlockId (..), Callee (..), FReg (..), FunDef (..), Inst (..), Operand (..), Program (..), RegClass (..), Slot (SpillSlot), Stmt (..), Terminator (..), XReg (..))
-import Backend.Riscv.Cfg (revPostOrdering)
+import Backend.Riscv.Asm (Block (..), BlockId (..), Callee (..), FReg (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), Terminator (..), XReg (..))
+import Backend.Riscv.Cfg (reversePostOrder)
 import Basic (Rel (..))
 import Buildable (Buildable (build))
 import Control.Monad (unless)
@@ -40,23 +40,23 @@ memFormat offset base = BB.intDec offset <> "(" <> build base <> ")"
 
 emitInst :: (Writer BB.Builder :> es) => Maybe (Operand c XReg FReg) -> Inst c XReg FReg -> Eff es ()
 emitInst rdM = \case
-  Li imm -> for_ (xreg rdM) \rd -> emitI "li" [build rd, BB.intDec imm]
-  La label -> for_ (xreg rdM) \rd -> emitI "la" [build rd, build label]
+  Li imm -> for_ rdM \rd -> emitI "li" [build rd, BB.intDec imm]
+  La label -> for_ rdM \rd -> emitI "la" [build rd, build label]
   Mv rs -> case rs of
-    OpX x -> for_ (xreg rdM) \rd -> unless (rd == x) $ emitI "mv" [build rd, build x]
-    OpF f -> for_ (freg rdM) \rd -> unless (rd == f) $ emitI "fmv.s" [build rd, build f]
-  Neg rs -> for_ (xreg rdM) \rd -> emitI "sub" [build rd, build Zero, build rs]
-  Add rs1 rs2 -> for_ (xreg rdM) \rd -> emitI "add" [build rd, build rs1, build rs2]
-  Addi rs1 imm -> for_ (xreg rdM) \rd -> emitI "addi" [build rd, build rs1, BB.intDec imm]
-  Xor rs1 rs2 -> for_ (xreg rdM) \rd -> emitI "xor" [build rd, build rs1, build rs2]
-  Xori rs1 imm -> for_ (xreg rdM) \rd -> emitI "xori" [build rd, build rs1, BB.intDec imm]
-  Sub rs1 rs2 -> for_ (xreg rdM) \rd -> emitI "sub" [build rd, build rs1, build rs2]
-  Slli rs imm -> for_ (xreg rdM) \rd -> emitI "slli" [build rd, build rs, BB.intDec imm]
-  Srai rs imm -> for_ (xreg rdM) \rd -> emitI "srai" [build rd, build rs, BB.intDec imm]
-  Slt rs1 rs2 -> for_ (xreg rdM) \rd -> emitI "slt" [build rd, build rs1, build rs2]
-  Seqz rs -> for_ (xreg rdM) \rd -> emitI "sltiu" [build rd, build rs, BB.intDec 1]
-  Snez rs -> for_ (xreg rdM) \rd -> emitI "sltu" [build rd, build Zero, build rs]
-  Lw offset rs -> for_ (xreg rdM) \rd -> emitI "lw" [build rd, memFormat offset rs]
+    OpX x -> for_ rdM \rd -> unless (rs == rd) $ emitI "mv" [build rd, build x]
+    OpF f -> for_ rdM \rd -> unless (rs == rd) $ emitI "fmv.s" [build rd, build f]
+  Neg rs -> for_ rdM \rd -> emitI "sub" [build rd, build Zero, build rs]
+  Add rs1 rs2 -> for_ rdM \rd -> emitI "add" [build rd, build rs1, build rs2]
+  Addi rs1 imm -> for_ rdM \rd -> emitI "addi" [build rd, build rs1, BB.intDec imm]
+  Xor rs1 rs2 -> for_ rdM \rd -> emitI "xor" [build rd, build rs1, build rs2]
+  Xori rs1 imm -> for_ rdM \rd -> emitI "xori" [build rd, build rs1, BB.intDec imm]
+  Sub rs1 rs2 -> for_ rdM \rd -> emitI "sub" [build rd, build rs1, build rs2]
+  Slli rs imm -> for_ rdM \rd -> emitI "slli" [build rd, build rs, BB.intDec imm]
+  Srai rs imm -> for_ rdM \rd -> emitI "srai" [build rd, build rs, BB.intDec imm]
+  Slt rs1 rs2 -> for_ rdM \rd -> emitI "slt" [build rd, build rs1, build rs2]
+  Seqz rs -> for_ rdM \rd -> emitI "sltiu" [build rd, build rs, BB.intDec 1]
+  Snez rs -> for_ rdM \rd -> emitI "sltu" [build rd, build Zero, build rs]
+  Lw offset rs -> for_ rdM \rd -> emitI "lw" [build rd, memFormat offset rs]
   Store rs offset addr -> case rs of
     OpX x -> emitI "sw" [build x, memFormat offset addr]
     OpF f -> emitI "fsw" [build f, memFormat offset addr]
@@ -70,34 +70,29 @@ emitInst rdM = \case
     for_ rdM \case
       OpX x -> unless (x == A0) $ emitI "mv" [build x, build A0]
       OpF f -> unless (f == Fa0) $ emitI "fmv.s" [build f, build Fa0]
-  FNeg rs -> for_ (freg rdM) \rd -> emitI "fneg.s" [build rd, build rs]
-  FAdd lhs rhs -> for_ (freg rdM) \rd -> emitI "fadd.s" [build rd, build lhs, build rhs]
-  FSub lhs rhs -> for_ (freg rdM) \rd -> emitI "fsub.s" [build rd, build lhs, build rhs]
-  FMul lhs rhs -> for_ (freg rdM) \rd -> emitI "fmul.s" [build rd, build lhs, build rhs]
-  FDiv lhs rhs -> for_ (freg rdM) \rd -> emitI "fdiv.s" [build rd, build lhs, build rhs]
-  Feq lhs rhs -> for_ (xreg rdM) \rd -> emitI "feq.s" [build rd, build lhs, build rhs]
-  Flt lhs rhs -> for_ (xreg rdM) \rd -> emitI "flt.s" [build rd, build lhs, build rhs]
-  Fle lhs rhs -> for_ (xreg rdM) \rd -> emitI "fle.s" [build rd, build lhs, build rhs]
-  FSqrt rs -> for_ (freg rdM) \rd -> emitI "fsqrt.s" [build rd, build rs]
-  FAbs rs -> for_ (freg rdM) \rd -> emitI "fabs.s" [build rd, build rs]
-  FLw offset addr -> for_ (freg rdM) \rd -> emitI "flw" [build rd, memFormat offset addr]
-  FloatOfInt rs -> for_ (freg rdM) \rd -> emitI "fcvt.s.w" [build rd, build rs]
-  IntOfFloat rs -> for_ (xreg rdM) \rd -> emitI "fcvt.w.s" [build rd, build rs]
-  FloatOfBits rs -> for_ (freg rdM) \rd -> emitI "fmv.w.x" [build rd, build rs]
-  BitsOfFloat rs -> for_ (xreg rdM) \rd -> emitI "fmv.x.w" [build rd, build rs]
-  In base -> emitI "lw" [build (fromMaybe Zero (xreg rdM)), memFormat 4 base]
+  FNeg rs -> for_ rdM \rd -> emitI "fneg.s" [build rd, build rs]
+  FAdd lhs rhs -> for_ rdM \rd -> emitI "fadd.s" [build rd, build lhs, build rhs]
+  FSub lhs rhs -> for_ rdM \rd -> emitI "fsub.s" [build rd, build lhs, build rhs]
+  FMul lhs rhs -> for_ rdM \rd -> emitI "fmul.s" [build rd, build lhs, build rhs]
+  FDiv lhs rhs -> for_ rdM \rd -> emitI "fdiv.s" [build rd, build lhs, build rhs]
+  Feq lhs rhs -> for_ rdM \rd -> emitI "feq.s" [build rd, build lhs, build rhs]
+  Flt lhs rhs -> for_ rdM \rd -> emitI "flt.s" [build rd, build lhs, build rhs]
+  Fle lhs rhs -> for_ rdM \rd -> emitI "fle.s" [build rd, build lhs, build rhs]
+  FSqrt rs -> for_ rdM \rd -> emitI "fsqrt.s" [build rd, build rs]
+  FAbs rs -> for_ rdM \rd -> emitI "fabs.s" [build rd, build rs]
+  FLw offset addr -> for_ rdM \rd -> emitI "flw" [build rd, memFormat offset addr]
+  FloatOfInt rs -> for_ rdM \rd -> emitI "fcvt.s.w" [build rd, build rs]
+  IntOfFloat rs -> for_ rdM \rd -> emitI "fcvt.w.s" [build rd, build rs]
+  FloatOfBits rs -> for_ rdM \rd -> emitI "fmv.w.x" [build rd, build rs]
+  BitsOfFloat rs -> for_ rdM \rd -> emitI "fmv.x.w" [build rd, build rs]
+  In base -> emitI "lw" [build (fromMaybe (OpX Zero) rdM), memFormat 4 base]
   Out base rs -> emitI "sw" [build rs, memFormat 0 base]
   Alloc size -> do
     emitI "addi" [build regHp, build regHp, BB.intDec size]
-    for_ (xreg rdM) \rd -> emitI "addi" [build rd, build regHp, BB.intDec (-size)]
+    for_ rdM \rd -> emitI "addi" [build rd, build regHp, BB.intDec (-size)]
   AllocDyn rs -> do
     emitI "add" [build regHp, build regHp, build rs]
-    for_ (xreg rdM) \rd -> emitI "sub" [build rd, build regHp, build rs]
-  where
-    xreg :: Maybe (Operand GPR XReg FReg) -> Maybe XReg
-    xreg = fmap \(OpX r) -> r
-    freg :: Maybe (Operand FPR XReg FReg) -> Maybe FReg
-    freg = fmap \(OpF r) -> r
+    for_ rdM \rd -> emitI "sub" [build rd, build regHp, build rs]
 
 emitStmt :: (Writer BB.Builder :> es) => Stmt XReg FReg -> Eff es ()
 emitStmt = \case
@@ -139,7 +134,7 @@ emitBlock bid Block {body, term} = do
 emitFun :: (Writer BB.Builder :> es) => FunDef XReg FReg -> Eff es ()
 emitFun FunDef {label, entry, blocks} = do
   let frame = frameOf blocks
-      rpo = revPostOrdering entry blocks
+      rpo = reversePostOrder entry blocks
   emitL label
   emitI "addi" [build Sp, build Sp, "-" <> BB.intDec frame.size]
   emitI "sw" [build Ra, memFormat (frame.size - 4) Sp]

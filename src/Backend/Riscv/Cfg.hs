@@ -1,23 +1,21 @@
-module Backend.Riscv.Cfg (unwrapOp, succs, dominators, defsOf, upwardExposed, revPostOrdering) where
+module Backend.Riscv.Cfg (succs, preds, dominators, defsOf, upwardExposed, reversePostOrder) where
 
-import Backend.Riscv.Asm (Block (..), BlockId, Operand (..), Stmt (..), Terminator (..))
-import Control.Arrow (Arrow (second))
+import Backend.Riscv.Asm (Block (..), BlockId, Stmt (..), Terminator (..), unwrapOp)
 import Data.Bifoldable (biList)
+import Data.Bifunctor (second)
 import Data.List (mapAccumL)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Name (Id)
-
-unwrapOp :: Operand c a a -> a
-unwrapOp = \case
-  OpX x -> x
-  OpF f -> f
 
 succs :: Block c x f -> [BlockId]
 succs Block {term} = case term of
   Jump dst _ _ -> [dst]
   Br _ _ _ thn els -> [thn, els]
   (Ret {}; RetUnit {}; TailCall {}; Halt {}) -> []
+
+preds :: M.Map BlockId (Block c x f) -> M.Map BlockId [BlockId]
+preds blocks = M.map S.toList $ M.fromListWith (<>) [(suc, S.singleton pre) | (pre, block) <- M.toList blocks, suc <- succs block]
 
 dominators :: BlockId -> M.Map BlockId (Block c x f) -> M.Map BlockId (S.Set BlockId)
 dominators entry blocks = fixpoint step top
@@ -32,15 +30,12 @@ dominators entry blocks = fixpoint step top
       where
         allBids = M.keysSet blocks
 
+    ps = preds blocks
     step doms = M.mapWithKey f doms
       where
         f bid _
           | bid == entry = S.singleton entry
-          | otherwise =
-              let preds = predecessors M.! bid
-               in S.insert bid $ foldr1 S.intersection [doms M.! pre | pre <- S.toList preds]
-
-    predecessors = M.fromListWith (<>) [(suc, S.singleton pre) | (pre, block) <- M.toList blocks, suc <- succs block]
+          | otherwise = S.insert bid $ foldr1 S.intersection [doms M.! pre | pre <- ps M.! bid]
 
 defsOf :: Block c Id Id -> [Id]
 defsOf Block {xparams, fparams, body} = xparams <> fparams <> [unwrapOp op | Let (Just op) _ <- body]
@@ -58,8 +53,8 @@ upwardExposed Block {xparams, fparams, body, term} = S.unions bodyUes <> (termUe
         (S.fromList (xparams <> fparams))
         body
 
-revPostOrdering :: BlockId -> M.Map BlockId (Block c x f) -> [BlockId]
-revPostOrdering entry blocks = reverse $ snd $ go S.empty entry
+reversePostOrder :: BlockId -> M.Map BlockId (Block c x f) -> [BlockId]
+reversePostOrder entry blocks = reverse $ snd $ go S.empty entry
   where
     go seen start =
       second (\l -> concat l <> [start]) $

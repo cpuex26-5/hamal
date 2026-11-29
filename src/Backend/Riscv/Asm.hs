@@ -1,4 +1,4 @@
-module Backend.Riscv.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..), expect) where
+module Backend.Riscv.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..), expect, unwrapOp) where
 
 import Basic (Rel)
 import Buildable (Buildable (..))
@@ -13,7 +13,6 @@ import Pretty qualified as P
 import Prettyprinter (Doc, Pretty (..), align, brackets, nest, tupled, (<+>))
 
 data RegClass = GPR | FPR | Void
-  deriving stock (Show, Eq)
 
 data SingClass (c :: RegClass) where
   SGPR :: SingClass GPR
@@ -46,6 +45,13 @@ data Block (r :: RegClass) x f = Block
 data Operand (c :: RegClass) x f where
   OpX :: x -> Operand GPR x f
   OpF :: f -> Operand FPR x f
+
+deriving stock instance (Eq x, Eq f) => Eq (Operand c x f)
+
+unwrapOp :: Operand c a a -> a
+unwrapOp = \case
+  OpX x -> x
+  OpF f -> f
 
 newtype Slot
   = SpillSlot Int
@@ -324,6 +330,11 @@ instance Pretty XReg where
 
 instance Pretty FReg where
   pretty = pretty . fmap toLower . show
+
+instance (Buildable x, Buildable f) => Buildable (Operand c x f) where
+  build = \case
+    OpX x -> build x
+    OpF f -> build f
 
 deriveBifoldable ''Operand
 deriveBifoldable ''Terminator

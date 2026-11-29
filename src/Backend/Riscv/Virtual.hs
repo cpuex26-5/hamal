@@ -10,7 +10,7 @@ import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
 import Data.Type.Equality ((:~:) (Refl))
 import Effectful (Eff, (:>))
-import Effectful.Reader.Static (Reader, ask, asks, local, runReader)
+import Effectful.Reader.Static (Reader, asks, local, runReader)
 import Effectful.State.Static.Local (State, get, modify, put, runState)
 import Effectful.Writer.Static.Local (Writer, execWriter, tell)
 import GHC.Float (castFloatToWord32)
@@ -90,91 +90,91 @@ yield c k inst = case (k, c) of
   (_, SGPR) -> do t <- fresh "t"; let op = OpX t in emit (Let (Just op) inst) *> deliver k op
   (_, SFPR) -> do t <- fresh "t"; let op = OpF t in emit (Let (Just op) inst) *> deliver k op
 
-vExp :: (Fresh :> es, Reader Env :> es, Reader Statics :> es, Writer (Blocks r) :> es, State Body :> es) => SingClass c -> Cont es c r -> C.Exp -> Eff es (Terminator r Id Id)
-vExp c k cexp = do
-  statics <- ask
-  case cexp of
-    C.Unit | Refl <- expect c SVoid -> deliverUnit k
-    C.Bool b | Refl <- expect c SGPR -> yield c k (Li (bool 0 1 b))
-    C.Int n | Refl <- expect c SGPR -> yield c k (Li n)
-    C.Float f | Refl <- expect c SFPR -> do
-      bits <- fresh "bits"
-      emit $ Let (Just (OpX bits)) (Li (fromIntegral (castFloatToWord32 f)))
-      yield c k (FloatOfBits bits)
-    C.Var name -> case c of
-      SVoid -> deliverUnit k
-      SGPR -> deliver k (OpX name)
-      SFPR -> deliver k (OpF name)
-    C.PrimOp op -> vPrimOp c k op
-    C.If cnd thn els -> do
-      tl <- freshBlock "then"
-      el <- freshBlock "else"
-      k' <- case k of
-        (Return; Join {}) -> pure k
-        Bind dst suf -> do
-          j <- freshBlock "join"
-          let (xparams, fparams) = case dst of
-                Just (OpX x) -> ([x], [])
-                Just (OpF f) -> ([], [f])
-                Nothing -> ([], [])
-          block j xparams fparams suf
-          pure (Join j)
-      block tl [] [] (vExp c k' thn)
-      block el [] [] (vExp c k' els)
-      zero <- fresh "zero"
-      emit $ Let (Just (OpX zero)) (Li 0)
-      pure $ Br Neq cnd zero tl el
-    C.Let binder (C.PrimOp (B.Tuple idents)) body | Just base <- M.lookup binder.name statics -> do
-      classes <- traverse classOfVar idents
-      emit $ Let (Just (OpX binder.name)) (Li base)
-      for_ (zip3 idents classes [0, 4 ..]) \(name, SomeClass c', offset) ->
-        for_ (operand c' name) \op ->
-          emit $ Let Nothing (Store op offset binder.name)
-      local @Env (M.insert binder.name (SomeClass SGPR)) (vExp c k body)
-    C.Let binder (C.PrimOp (B.Array size initial)) body | Just base <- M.lookup binder.name statics -> do
-      emit $ Let (Just (OpX binder.name)) (Li base)
-      fillings <- fill binder.name size initial
-      traverse_ emit fillings
-      local @Env (M.insert binder.name (SomeClass SGPR)) (vExp c k body)
-    C.Let binder rhs body | SomeClass c' <- classOf binder.ty -> do
-      let body' = local (M.insert binder.name (SomeClass c')) (vExp c k body)
-      vExp c' (Bind (operand c' binder.name) body') rhs
-    C.LetTuple binders rhs body -> do
-      for_ (zip binders [0, 4 ..]) \(Binder {name, ty}, offset) -> case classOf ty of
-        SomeClass SGPR -> emit $ Let (operand SGPR name) (Lw offset rhs)
-        SomeClass SFPR -> emit $ Let (operand SFPR name) (FLw offset rhs)
-        SomeClass SVoid -> pure ()
-      local (M.union (M.fromList [(b.name, classOf b.ty) | b <- binders])) (vExp c k body)
-    C.LetCls binder Closure {entry, actualFv} body -> do
-      code <- fresh "code"
-      emit $ Let (operand SGPR binder.name) (Alloc (4 * length actualFv + 4))
-      emit $ Let (operand SGPR code) (La entry)
-      emit $ Let Nothing (Store (OpX code) 0 binder.name)
-      for_ (zip actualFv [4, 8 ..]) \(Binder {name, ty}, offset) -> case classOf ty of
-        SomeClass SGPR -> emit $ Let Nothing (Store (OpX name) offset binder.name)
-        SomeClass SFPR -> emit $ Let Nothing (Store (OpF name) offset binder.name)
-        SomeClass SVoid -> pure ()
-      local (M.insert binder.name (SomeClass SGPR)) (vExp c k body)
-    C.AppDir label args -> do
-      cargs <- traverse (\arg -> (arg,) <$> classOfVar arg) args
-      let (xargs, fargs) = partitionByClass cargs
-      yield c k (Call (Direct label) xargs fargs)
-    C.AppCls closure args -> do
-      cargs <- traverse (\arg -> (arg,) <$> classOfVar arg) args
-      let (xargs, fargs) = partitionByClass cargs
-      code <- fresh "code"
-      emit $ Let (Just (OpX code)) (Lw 0 closure)
-      yield c k (Call (Indirect code) (xargs <> [closure]) fargs)
-
-fill :: (Fresh :> es, Reader Env :> es) => Id -> Id -> Id -> Eff es [Stmt Id Id]
+fill :: (Fresh :> es, Reader Env :> es, State Body :> es) => Id -> Id -> Id -> Eff es ()
 fill arr size initial = do
   bits <- fresh "bits"
-  classOfVar initial <&> \case
-    SomeClass SVoid -> []
-    SomeClass SGPR -> [call initial]
-    SomeClass SFPR -> [Let (Just (OpX bits)) (BitsOfFloat initial), call bits]
+  classOfVar initial >>= \case
+    SomeClass SVoid -> pure ()
+    SomeClass SGPR -> call initial
+    SomeClass SFPR -> emit (Let (Just (OpX bits)) (BitsOfFloat initial)) *> call bits
   where
-    call val = Let Nothing (Call (Direct (Global "hamal_fill")) [arr, size, val] [])
+    call val = emit $ Let Nothing (Call (Direct (Global "hamal_fill")) [arr, size, val] [])
+
+loadField :: (State Body :> es) => Id -> (Binder Id T.Type, Int) -> Eff es ()
+loadField base (Binder {name, ty}, offset) = case classOf ty of
+  SomeClass SGPR -> emit $ Let (Just (OpX name)) (Lw offset base)
+  SomeClass SFPR -> emit $ Let (Just (OpF name)) (FLw offset base)
+  SomeClass SVoid -> pure ()
+
+storeField :: (State Body :> es) => Id -> (Id, SomeClass, Int) -> Eff es ()
+storeField base (name, c, offset) = case c of
+  SomeClass SGPR -> emit $ Let Nothing (Store (OpX name) offset base)
+  SomeClass SFPR -> emit $ Let Nothing (Store (OpF name) offset base)
+  SomeClass SVoid -> pure ()
+
+vExp :: (Fresh :> es, Reader Env :> es, Reader Statics :> es, Writer (Blocks r) :> es, State Body :> es) => SingClass c -> Cont es c r -> C.Exp -> Eff es (Terminator r Id Id)
+vExp c k = \case
+  C.Unit | Refl <- expect c SVoid -> deliverUnit k
+  C.Bool b | Refl <- expect c SGPR -> yield c k (Li (bool 0 1 b))
+  C.Int n | Refl <- expect c SGPR -> yield c k (Li n)
+  C.Float f | Refl <- expect c SFPR -> do
+    bits <- fresh "bits"
+    emit $ Let (Just (OpX bits)) (Li (fromIntegral (castFloatToWord32 f)))
+    yield c k (FloatOfBits bits)
+  C.Var name -> case c of
+    SVoid -> deliverUnit k
+    SGPR -> deliver k (OpX name)
+    SFPR -> deliver k (OpF name)
+  C.PrimOp op -> vPrimOp c k op
+  C.If cnd thn els -> do
+    tl <- freshBlock "then"
+    el <- freshBlock "else"
+    k' <- case k of
+      (Return; Join {}) -> pure k
+      Bind dst suf -> do
+        j <- freshBlock "join"
+        let (xparams, fparams) = case dst of
+              Just (OpX x) -> ([x], [])
+              Just (OpF f) -> ([], [f])
+              Nothing -> ([], [])
+        block j xparams fparams suf
+        pure (Join j)
+    block tl [] [] (vExp c k' thn)
+    block el [] [] (vExp c k' els)
+    zero <- fresh "zero"
+    emit $ Let (Just (OpX zero)) (Li 0)
+    pure $ Br Neq cnd zero tl el
+  C.Let binder rhs body | SomeClass c' <- classOf binder.ty -> do
+    let body' = local (M.insert binder.name (SomeClass c')) (vExp c k body)
+    vExp c' (Bind (operand c' binder.name) body') rhs
+  C.LetTuple binders rhs body -> do
+    traverse_ (loadField rhs) (zip binders [0, 4 ..])
+    local (M.union (M.fromList [(b.name, classOf b.ty) | b <- binders])) (vExp c k body)
+  C.LetCls binder Closure {entry, actualFv} body -> do
+    code <- fresh "code"
+    emit $ Let (operand SGPR binder.name) (Alloc (4 * length actualFv + 4))
+    emit $ Let (operand SGPR code) (La entry)
+    emit $ Let Nothing (Store (OpX code) 0 binder.name)
+    traverse_ (storeField binder.name) (zipWith (\fv offset -> (fv.name, classOf fv.ty, offset)) actualFv [4, 8 ..])
+    local (M.insert binder.name (SomeClass SGPR)) (vExp c k body)
+  C.AppDir label args -> do
+    cargs <- traverse (\arg -> (arg,) <$> classOfVar arg) args
+    let (xargs, fargs) = partitionByClass cargs
+    yield c k (Call (Direct label) xargs fargs)
+  C.AppCls closure args -> do
+    cargs <- traverse (\arg -> (arg,) <$> classOfVar arg) args
+    let (xargs, fargs) = partitionByClass cargs
+    code <- fresh "code"
+    emit $ Let (Just (OpX code)) (Lw 0 closure)
+    yield c k (Call (Indirect code) (xargs <> [closure]) fargs)
+
+withDst :: (Fresh :> es, State Body :> es) => Symbol -> Cont es GPR r -> (Id -> Eff es ()) -> Eff es (Terminator r Id Id)
+withDst hint k initialize = case k of
+  Bind (Just (OpX dst)) m -> initialize dst *> m
+  _ -> do
+    dst <- fresh hint
+    initialize dst
+    deliver k (OpX dst)
 
 vPrimOp :: forall c es r. (Fresh :> es, Reader Env :> es, Writer (Blocks r) :> es, Reader Statics :> es, State Body :> es) => SingClass c -> Cont es c r -> B.PrimOp Id -> Eff es (Terminator r Id Id)
 vPrimOp c k = \case
@@ -239,22 +239,19 @@ vPrimOp c k = \case
         t <- fresh "via"
         emit $ Let (Just (OpX t)) inst
         yield c k (cont t)
-  B.Tuple idents | Refl <- expect c SGPR -> do
-    tuple <- fresh "tuple"
-    emit $ Let (Just (OpX tuple)) (Alloc (4 * length idents))
-    classes <- traverse (asks @Env . M.findWithDefault (error "unreachable")) idents
-    for_ (zip3 idents classes [0, 4 ..]) \(x, SomeClass c', offset) ->
-      for_ (operand c' x) \op ->
-        emit $ Let Nothing (Store op offset tuple)
-    yield c k (Mv (OpX tuple))
-  B.Array size initial | Refl <- expect c SGPR -> do
-    bytes <- fresh "bytes"
-    emit $ Let (Just (OpX bytes)) (Slli size 2)
-    arr <- fresh "arr"
-    emit $ Let (Just (OpX arr)) (AllocDyn bytes)
-    fillings <- fill arr size initial
-    traverse_ emit fillings
-    yield c k (Mv (OpX arr))
+  B.Tuple idents | Refl <- expect c SGPR -> withDst "tuple" k \tuple -> do
+    static <- asks @Statics (M.lookup tuple)
+    emit $ Let (Just (OpX tuple)) (maybe (Alloc (4 * length idents)) Li static)
+    classes <- traverse classOfVar idents
+    traverse_ (storeField tuple) (zip3 idents classes [0, 4 ..])
+  B.Array size initial | Refl <- expect c SGPR -> withDst "arr" k \arr -> do
+    asks @Statics (M.lookup arr) >>= \case
+      Just addr -> emit $ Let (Just (OpX arr)) (Li addr)
+      Nothing -> do
+        bytes <- fresh "bytes"
+        emit $ Let (Just (OpX bytes)) (Slli size 2)
+        emit $ Let (Just (OpX arr)) (AllocDyn bytes)
+    fill arr size initial
   B.Get arr idx -> do
     baseM <- asks @Statics (M.lookup arr)
     offset <- fresh "offset"
@@ -288,23 +285,20 @@ vPrimOp c k = \case
     yield c k (Out base x)
   B.Coerce x ->
     classOfVar x >>= \(SomeClass c') -> case (c', c) of
-      (SGPR, SGPR) -> yield c k $ Mv (OpX x)
-      (SFPR, SFPR) -> yield c k $ Mv (OpF x)
-      (SGPR, SFPR) -> yield c k $ FloatOfBits x
-      (SFPR, SGPR) -> yield c k $ BitsOfFloat x
+      (SGPR, SGPR) -> deliver k (OpX x)
+      (SFPR, SFPR) -> deliver k (OpF x)
+      (SGPR, SFPR) -> yield c k (FloatOfBits x)
+      (SFPR, SGPR) -> yield c k (BitsOfFloat x)
       (_, SVoid) -> deliverUnit k
       (SVoid, _) -> error "coerce: unit has no bits"
   where
     mmioBase = 0xffff0000
 
-evalBody :: (Show a) => Eff (State Body : es) a -> Eff es a
-evalBody =
-  fmap
-    ( \(a, s') -> case s' of
-        [] -> a
-        _ -> error $ "unreachable(evalBody): remain stmts" <> show a
-    )
-    . runState []
+evalBody :: Eff (State Body : es) a -> Eff es a
+evalBody m =
+  runState [] m <&> \(a, s') -> case s' of
+    [] -> a
+    _ -> error $ "unreachable(evalBody): remain stmts" <> show s'
 
 vFunc :: (Fresh :> es, Reader Statics :> es) => C.FunDef -> Eff es (FunDef Id Id)
 vFunc C.FunDef {binder, params, captured, rhs} = case binder.ty of
@@ -322,10 +316,7 @@ vFunc C.FunDef {binder, params, captured, rhs} = case binder.ty of
     blocks <-
       execWriter . runReader env . evalBody $
         block entry (xparams <> self) fparams do
-          for_ (zip formalFv [4, 8 ..]) \(Binder {name, ty}, offset) -> case classOf ty of
-            SomeClass SGPR -> emit $ Let (Just (OpX name)) (Lw offset binder.name)
-            SomeClass SFPR -> emit $ Let (Just (OpF name)) (FLw offset binder.name)
-            SomeClass SVoid -> pure ()
+          traverse_ (loadField binder.name) (zip formalFv [4, 8 ..])
           for_ statics \(name, addr) ->
             emit $ Let (Just (OpX name)) (Li addr)
           vExp cret Return rhs

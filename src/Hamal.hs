@@ -1,4 +1,4 @@
-module Hamal (Inspect (..), Phase (..), Stage (..), phase, compile, CompileError (..), phaseName) where
+module Hamal (Inspect (..), Stage (..), compile, CompileError (..), stageName) where
 
 import Backend.Riscv.Asm qualified as A
 import Backend.Riscv.Emit (emit)
@@ -33,64 +33,32 @@ import Middleend.Opt.Rematerialize (constRemat)
 import Name (Fresh, Id, runFresh)
 import Prettyprinter (Pretty (..), line, viaShow, vsep, (<+>))
 
-data Phase
-  = Parsed
-  | Typed
-  | KNormal
-  | TupleFlatten
-  | Beta
-  | Assoc
-  | ConstRemat
-  | ConstFold
-  | Elim
-  | Optimized
-  | Closure
-  | Virtual
-  | RegAlloc
-  deriving stock (Show, Eq, Ord, Enum, Bounded)
-
 data Stage a where
-  SParsed :: Stage Parsed
-  STyped :: Stage Typed
-  SKNormal :: Stage K.Exp
-  STupleFlatten :: Int -> Stage K.Exp
-  SBeta :: Int -> Stage K.Exp
-  SAssoc :: Int -> Stage K.Exp
-  SConstRemat :: Int -> Stage K.Exp
-  SConstFold :: Int -> Stage K.Exp
-  SElim :: Int -> Stage K.Exp
-  SOptimized :: Stage K.Exp
-  SClosure :: Stage C.Program
-  SVirtual :: Stage (A.Program Id Id)
-  SRegAlloc :: Stage (A.Program A.XReg A.FReg)
+  Parsed :: Stage Parsed
+  Typed :: Stage Typed
+  KNormal :: Stage K.Exp
+  TupleFlatten :: Int -> Stage K.Exp
+  Beta :: Int -> Stage K.Exp
+  Assoc :: Int -> Stage K.Exp
+  ConstRemat :: Int -> Stage K.Exp
+  ConstFold :: Int -> Stage K.Exp
+  Elim :: Int -> Stage K.Exp
+  Optimized :: Stage K.Exp
+  Closure :: Stage C.Program
+  Virtual :: Stage (A.Program Id Id)
+  RegAlloc :: Stage (A.Program A.XReg A.FReg)
 
-phase :: Stage a -> Phase
-phase = \case
-  SParsed -> Parsed
-  STyped -> Typed
-  SKNormal -> KNormal
-  STupleFlatten {} -> TupleFlatten
-  SBeta {} -> Beta
-  SAssoc {} -> Assoc
-  SConstRemat {} -> ConstRemat
-  SConstFold {} -> ConstFold
-  SElim {} -> Elim
-  SOptimized -> Optimized
-  SClosure -> Closure
-  SVirtual -> Virtual
-  SRegAlloc -> RegAlloc
-
-phaseName :: Phase -> String
-phaseName = \case
+stageName :: Stage a -> String
+stageName = \case
   Parsed -> "parsed"
   Typed -> "typed"
   KNormal -> "knormal"
-  TupleFlatten -> "flatten"
-  Beta -> "beta"
-  Assoc -> "assoc"
-  ConstRemat -> "constremat"
-  ConstFold -> "constfold"
-  Elim -> "elim"
+  TupleFlatten {} -> "flatten"
+  Beta {} -> "beta"
+  Assoc {} -> "assoc"
+  ConstRemat {} -> "constremat"
+  ConstFold {} -> "constfold"
+  Elim {} -> "elim"
   Optimized -> "optimized"
   Closure -> "closure"
   Virtual -> "virtual"
@@ -101,33 +69,33 @@ data Inspect :: Effect where
 
 type instance DispatchOf Inspect = Dynamic
 
-data CompileError = ParseError String | TypeError TypeError | LintError Phase [Violation]
+data CompileError = ParseError String | TypeError TypeError | LintError String [Violation]
   deriving stock (Show)
 
 instance Pretty CompileError where
   pretty = \case
     ParseError msg -> pretty msg
     TypeError err -> viaShow err
-    LintError p vs -> "lint failed after" <+> pretty (phaseName p) <> line <> vsep (pretty <$> vs)
+    LintError p vs -> "lint failed after" <+> pretty p <> line <> vsep (pretty <$> vs)
 
 lints :: Stage a -> [Lint a]
 lints s = invariants s <> postconditions s
 
 invariants :: Stage a -> [Lint a]
 invariants = \case
-  SParsed -> []
-  STyped -> []
-  SKNormal -> kInvariants
-  STupleFlatten _ -> kInvariants
-  SBeta _ -> kInvariants
-  SAssoc _ -> kInvariants
-  SConstRemat _ -> kInvariants
-  SConstFold _ -> kInvariants
-  SElim _ -> kInvariants
-  SOptimized -> kInvariants
-  SClosure -> cInvariants
-  SVirtual -> bInvariants
-  SRegAlloc -> bInvariants
+  Parsed -> []
+  Typed -> []
+  KNormal -> kInvariants
+  TupleFlatten _ -> kInvariants
+  Beta _ -> kInvariants
+  Assoc _ -> kInvariants
+  ConstRemat _ -> kInvariants
+  ConstFold _ -> kInvariants
+  Elim _ -> kInvariants
+  Optimized -> kInvariants
+  Closure -> cInvariants
+  Virtual -> bInvariants
+  RegAlloc -> bInvariants
   where
     kInvariants = [uniqueBinding, wellScoped]
     cInvariants = [closedFunDef, closedMain]
@@ -135,21 +103,21 @@ invariants = \case
 
 postconditions :: Stage a -> [Lint a]
 postconditions = \case
-  SBeta _ -> [betaNormal]
-  SAssoc _ -> [assocNormal]
-  SVirtual -> [liftToProgram ssaNormal]
-  SRegAlloc -> [liftToProgram noBlockParams]
+  Beta _ -> [betaNormal]
+  Assoc _ -> [assocNormal]
+  Virtual -> [liftToProgram ssaNormal]
+  RegAlloc -> [liftToProgram noBlockParams]
   _ -> []
 
 compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Bool -> Int -> ByteString -> Eff es Builder
 compile enableLint limit input = runFresh do
-  syntax <- stage SParsed . either (throwError . ParseError) pure $ runAlex input parse
-  typed <- stage STyped . runErrorNoCallStackWith (throwError . TypeError) $ typing syntax
-  knorm <- stage SKNormal . kNormal $ typed
-  middle <- stage SOptimized $ optimize knorm
-  closure <- stage SClosure . closureConvert $ middle
-  virtual <- stage SVirtual . virtualify $ closure
-  regalloc <- stage SRegAlloc . pure . regAlloc $ virtual
+  syntax <- stage Parsed . either (throwError . ParseError) pure $ runAlex input parse
+  typed <- stage Typed . runErrorNoCallStackWith (throwError . TypeError) $ typing syntax
+  knorm <- stage KNormal . kNormal $ typed
+  middle <- stage Optimized $ optimize knorm
+  closure <- stage Closure . closureConvert $ middle
+  virtual <- stage Virtual . virtualify $ closure
+  regalloc <- stage RegAlloc . pure . regAlloc $ virtual
   emit regalloc
   where
     stage :: (Show a, Inspect :> es, Error CompileError :> es) => Stage a -> Eff es a -> Eff es a
@@ -158,7 +126,7 @@ compile enableLint limit input = runFresh do
       send (Inspect s x)
       case foldMap ($ x) (bool [] (lints s) enableLint) of
         [] -> pure x
-        vs -> throwError (LintError (phase s) vs)
+        vs -> throwError (LintError (stageName s) vs)
 
     optimize :: (Error CompileError :> es, Fresh :> es, Inspect :> es, Log :> es) => K.Exp -> Eff es K.Exp
     optimize = go 1
@@ -171,9 +139,9 @@ compile enableLint limit input = runFresh do
               if knorm == next then pure next else go (iter + 1) next
         passes =
           [ -- (STupleFlatten, fmap flattenLetTuple . flattenArgs)
-            (SBeta, betaConvert)
-          , (SAssoc, pure . assocLet)
-          , (SConstRemat, constRemat)
-          , (SConstFold, constFold)
-          , (SElim, elimDeadCode)
+            (Beta, betaConvert)
+          , (Assoc, pure . assocLet)
+          , (ConstRemat, constRemat)
+          , (ConstFold, constFold)
+          , (Elim, elimDeadCode)
           ]

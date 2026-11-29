@@ -1,7 +1,7 @@
 module Backend.Riscv.RegAlloc (regAlloc) where
 
-import Backend.Riscv.Asm (Block (..), BlockId, FReg (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (SpillSlot), Stmt (..), Terminator (..), XReg (..))
-import Backend.Riscv.Cfg (defsOf, unwrapOp)
+import Backend.Riscv.Asm (Block (..), BlockId, FReg (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (SpillSlot), Stmt (..), Terminator (..), XReg (..), unwrapOp)
+import Backend.Riscv.Cfg (defsOf)
 import Data.Map.Strict qualified as M
 import Data.Maybe (maybeToList)
 import Name (Id)

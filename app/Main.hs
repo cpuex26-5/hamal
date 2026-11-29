@@ -7,8 +7,7 @@ import Data.ByteString.Lazy.Char8 qualified as BS
 import Effectful (Eff, IOE, MonadIO (..), runEff, (:>))
 import Effectful.Dispatch.Dynamic (interpret_)
 import Effectful.Error.Static (runErrorNoCallStack)
-import GHC.IO.StdHandles (stderr, stdout, withFile)
-import Hamal (CompileError (..), Inspect (..), Stage (..), compile, phase, phaseName)
+import Hamal (CompileError (..), Inspect (..), Stage (..), compile, stageName)
 import Log (runLog)
 import Options (Options (..), optionsP)
 import Options.Applicative (execParser, fullDesc, helper, info, progDesc)
@@ -16,7 +15,7 @@ import Options.Applicative.Help (LayoutOptions (LayoutOptions), PageWidth (Avail
 import System.Directory (createDirectoryIfMissing, removePathForcibly)
 import System.Exit (exitFailure)
 import System.FilePath ((<.>), (</>))
-import System.IO (Handle, IOMode (WriteMode))
+import System.IO (Handle, IOMode (WriteMode), stderr, stdout, withFile)
 import Text.Pretty.Simple qualified as P
 
 pSimple :: (MonadIO m, Show a) => Handle -> a -> m ()
@@ -31,38 +30,38 @@ dumpDir = "dist-newstyle" </> "dump"
 dumpName :: Stage a -> FilePath
 dumpName s = maybe name (\i -> name <> "-" <> show i) (iteration s) <.> "txt"
   where
-    name = phaseName (phase s)
+    name = stageName s
     iteration = \case
-      SParsed -> Nothing
-      STyped -> Nothing
-      SKNormal -> Nothing
-      STupleFlatten i -> Just i
-      SBeta i -> Just i
-      SAssoc i -> Just i
-      SConstRemat i -> Just i
-      SConstFold i -> Just i
-      SElim i -> Just i
-      SOptimized -> Nothing
-      SClosure -> Nothing
-      SVirtual -> Nothing
-      SRegAlloc -> Nothing
+      Parsed -> Nothing
+      Typed -> Nothing
+      KNormal -> Nothing
+      TupleFlatten i -> Just i
+      Beta i -> Just i
+      Assoc i -> Just i
+      ConstRemat i -> Just i
+      ConstFold i -> Just i
+      Elim i -> Just i
+      Optimized -> Nothing
+      Closure -> Nothing
+      Virtual -> Nothing
+      RegAlloc -> Nothing
 
 runInspect :: (IOE :> es) => Options -> Eff (Inspect : es) a -> Eff es a
 runInspect opts = interpret_ \(Inspect s x) ->
   when opts.dump . liftIO . withFile (dumpDir </> dumpName s) WriteMode $ \h -> case s of
-    SParsed -> pSimple h x
-    STyped -> pSimple h x
-    SKNormal -> pCustom h x
-    STupleFlatten {} -> pCustom h x
-    SBeta {} -> pCustom h x
-    SAssoc {} -> pCustom h x
-    SConstRemat {} -> pCustom h x
-    SConstFold {} -> pCustom h x
-    SElim {} -> pCustom h x
-    SOptimized -> pCustom h x
-    SClosure -> pCustom h x
-    SVirtual -> pCustom h x
-    SRegAlloc -> pCustom h x
+    Parsed -> pSimple h x
+    Typed -> pSimple h x
+    KNormal -> pCustom h x
+    TupleFlatten {} -> pCustom h x
+    Beta {} -> pCustom h x
+    Assoc {} -> pCustom h x
+    ConstRemat {} -> pCustom h x
+    ConstFold {} -> pCustom h x
+    Elim {} -> pCustom h x
+    Optimized -> pCustom h x
+    Closure -> pCustom h x
+    Virtual -> pCustom h x
+    RegAlloc -> pCustom h x
 
 main :: IO ()
 main = do
