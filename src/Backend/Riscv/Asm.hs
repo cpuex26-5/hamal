@@ -54,15 +54,13 @@ unwrapOp = \case
   OpF f -> f
 
 newtype Slot
-  = SpillSlot Int
+  = SpillSlot Id
   -- \| Incoming Int
   -- \| Outgoing Int
   deriving stock (Show)
 
 data Stmt x f where
   Let :: Maybe (Operand c x f) -> Inst c x f -> Stmt x f
-  Spill :: Slot -> Operand c XReg FReg -> Stmt XReg FReg
-  Reload :: Operand c XReg FReg -> Slot -> Stmt XReg FReg
 
 data Callee x = Direct Label | Indirect x
   deriving stock (Show, Functor, Foldable, Traversable)
@@ -80,6 +78,8 @@ data Inst (c :: RegClass) x f where
   Mv :: Operand c x f -> Inst c x f
   Store :: Operand c x f -> Int -> x -> Inst Void x f
   Call :: Callee x -> [x] -> [f] -> Inst c x f
+  Spill :: Slot -> Operand c x f -> Inst Void x f
+  Reload :: Slot -> Inst c x f
   Alloc :: Int -> Inst GPR x f
   AllocDyn :: x -> Inst GPR x f
   -- GPR
@@ -248,8 +248,6 @@ instance (Pretty x, Pretty f) => Pretty (Stmt x f) where
   pretty = \case
     Let Nothing inst -> pretty inst
     Let (Just dst) inst -> pretty dst <+> "<-" <+> align (pretty inst)
-    Spill slot src -> pretty slot <+> "<-" <+> pretty src
-    Reload dst slot -> pretty dst <+> "<-" <+> pretty slot
 
 instance (Pretty x, Pretty f) => Pretty (Terminator c x f) where
   pretty = \case
@@ -281,6 +279,8 @@ instance (Pretty x, Pretty f) => Pretty (Inst c x f) where
     Mv rs -> P.insn "mv" [pretty rs]
     Store rs offset base -> P.insn "store" [pretty rs, P.mem offset base]
     Call callee xargs fargs -> P.call "call" (pretty callee) xargs fargs
+    Spill slot src -> pretty slot <+> "<-" <+> pretty src
+    Reload slot -> pretty slot
     Alloc size -> P.insn "alloc" [pretty size]
     AllocDyn size -> P.insn "allocdyn" [pretty size]
     In base -> P.insn "in" [pretty base]

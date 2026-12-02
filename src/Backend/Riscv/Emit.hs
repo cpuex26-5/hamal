@@ -6,6 +6,7 @@ import Basic (Rel (..))
 import Buildable (Buildable (build))
 import Control.Monad (unless)
 import Data.ByteString.Builder qualified as BB
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (for_, traverse_)
 import Data.List (intersperse)
 import Data.Map.Strict qualified as M
@@ -13,21 +14,30 @@ import Data.Maybe (fromMaybe)
 import Effectful (Eff, (:>))
 import Effectful.Reader.Static (Reader, asks, runReader)
 import Effectful.Writer.Static.Local (Writer, execWriter, tell)
-import Name (Label (..))
+import Name (Id, Label (..))
 
 blockLabel :: BlockId -> Label
 blockLabel (BlockId bid) = Local bid
 
-newtype Frame = Frame {size :: Int}
-  deriving newtype (Show)
+data Frame = Frame
+  { size :: Int
+  , offsets :: M.Map Id Int
+  }
 
 regHp :: XReg
 regHp = Gp
 
 frameOf :: M.Map BlockId (Block c XReg FReg) -> Frame
-frameOf blocks = Frame (size * 4 + 4)
+frameOf blocks = Frame (length slots * 4 + 4) offsets
   where
-    size = foldl' max 0 [i | (_, Block {body}) <- M.toList blocks, Spill (SpillSlot i) _ <- body] + 1 -- 0-indexed
+    slots =
+      nubOrd
+        [ ident
+        | (_, Block {body}) <- M.toList blocks
+        , Let Nothing (Spill slot _) <- body
+        , (SpillSlot ident) <- pure slot
+        ]
+    offsets = M.fromList (slots `zip` [0, 4 ..])
 
 emitI :: (Writer BB.Builder :> es) => BB.Builder -> [BB.Builder] -> Eff es ()
 emitI op args = tell $ "\t" <> op <> "\t" <> mconcat (intersperse ", " args) <> "\n"
@@ -38,7 +48,7 @@ emitL label = tell $ build label <> ":\n"
 memFormat :: (Buildable a) => Int -> a -> BB.Builder
 memFormat offset base = BB.intDec offset <> "(" <> build base <> ")"
 
-emitInst :: (Writer BB.Builder :> es) => Maybe (Operand c XReg FReg) -> Inst c XReg FReg -> Eff es ()
+emitInst :: (Writer BB.Builder :> es, Reader Frame :> es) => Maybe (Operand c XReg FReg) -> Inst c XReg FReg -> Eff es ()
 emitInst rdM = \case
   Li imm -> for_ rdM \rd -> emitI "li" [build rd, BB.intDec imm]
   La label -> for_ rdM \rd -> emitI "la" [build rd, build label]
@@ -93,16 +103,19 @@ emitInst rdM = \case
   AllocDyn rs -> do
     emitI "add" [build regHp, build regHp, build rs]
     for_ rdM \rd -> emitI "sub" [build rd, build regHp, build rs]
+  Spill (SpillSlot spill) reg -> do
+    offset <- asks @Frame (\frame -> frame.offsets M.! spill)
+    case reg of
+      OpX rs -> emitI "sw" [build rs, memFormat offset Sp]
+      OpF fs -> emitI "fsw" [build fs, memFormat offset Sp]
+  Reload (SpillSlot spill) -> for_ rdM \reg -> do
+    offset <- asks @Frame (\frame -> frame.offsets M.! spill)
+    case reg of
+      OpX rd -> emitI "lw" [build rd, memFormat offset Sp]
+      OpF fd -> emitI "flw" [build fd, memFormat offset Sp]
 
-emitStmt :: (Writer BB.Builder :> es) => Stmt XReg FReg -> Eff es ()
-emitStmt = \case
-  Let dst inst -> emitInst dst inst
-  Spill (SpillSlot i) reg -> case reg of
-    OpX rs -> emitI "sw" [build rs, memFormat (i * 4) Sp]
-    OpF fs -> emitI "fsw" [build fs, memFormat (i * 4) Sp]
-  Reload reg (SpillSlot i) -> case reg of
-    OpX rd -> emitI "lw" [build rd, memFormat (i * 4) Sp]
-    OpF fd -> emitI "flw" [build fd, memFormat (i * 4) Sp]
+emitStmt :: (Writer BB.Builder :> es, Reader Frame :> es) => Stmt XReg FReg -> Eff es ()
+emitStmt (Let dst inst) = emitInst dst inst
 
 emitTerm :: (Writer BB.Builder :> es, Reader Frame :> es) => Terminator r XReg FReg -> Eff es ()
 emitTerm = \case

@@ -1,7 +1,6 @@
 module Backend.Riscv.RegAlloc (regAlloc) where
 
 import Backend.Riscv.Asm (Block (..), BlockId, FReg (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (SpillSlot), Stmt (..), Terminator (..), XReg (..), unwrapOp)
-import Backend.Riscv.Cfg (defsOf)
 import Data.Map.Strict qualified as M
 import Data.Maybe (maybeToList)
 import Name (Id)
@@ -61,6 +60,7 @@ allocInst reload = \case
   Out base x -> Out <$> rx T0 base <*> rx T1 x
   Alloc size -> pure (Alloc size)
   AllocDyn size -> AllocDyn <$> rx T0 size
+  (Spill {}; Reload {}) -> error "unreachable"
   where
     rx x ident = ([reload (OpX x) ident], x)
     rf f ident = ([reload (OpF f) ident], f)
@@ -74,11 +74,10 @@ allocFun FunDef {label, ret, entry, blocks} =
     , blocks = M.mapWithKey allocBlock blocks
     }
   where
-    slots = M.fromList (zip (concatMap defsOf (M.elems blocks)) (SpillSlot <$> [0 ..]))
-    reload :: Operand c XReg FReg -> Id -> Stmt XReg FReg
-    reload reg ident = Reload reg (slots M.! ident)
-    spill :: Id -> Operand c XReg FReg -> Stmt XReg FReg
-    spill ident = Spill (slots M.! ident)
+    reload :: Operand c x f -> Id -> Stmt x f
+    reload reg ident = Let (Just reg) (Reload (SpillSlot ident))
+    spill :: Id -> Operand c x f -> Stmt x f
+    spill ident op = Let Nothing (Spill (SpillSlot ident) op)
 
     allocBlock :: BlockId -> Block c Id Id -> Block c XReg FReg
     allocBlock bid Block {xparams, fparams, body, term} = Block [] [] (prologue <> concatMap allocStmt body <> pre) term'
@@ -103,7 +102,7 @@ allocFun FunDef {label, ret, entry, blocks} =
       RetUnit -> ([], RetUnit)
       Ret (OpX x) -> let reg = OpX A0 in ([reload reg x], Ret reg)
       Ret (OpF f) -> let reg = OpF Fa0 in ([reload reg f], Ret reg)
-      TailCall callee _ _ -> (foldMap (\code -> [Reload (OpX T0) (slots M.! code)]) callee, TailCall (T0 <$ callee) [] [])
+      TailCall callee _ _ -> (foldMap (pure . reload (OpX T0)) callee, TailCall (T0 <$ callee) [] [])
       Halt -> ([], Halt)
 
     allocStmt :: Stmt Id Id -> [Stmt XReg FReg]
