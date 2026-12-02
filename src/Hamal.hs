@@ -2,8 +2,8 @@ module Hamal (Inspect (..), Stage (..), compile, CompileError (..), stageName) w
 
 import Backend.Riscv.Asm qualified as A
 import Backend.Riscv.Emit (emit)
-import Backend.Riscv.Lint.Asm (liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, ssaNormal)
-import Backend.Riscv.Lint.RegAlloc (noBlockParams)
+import Backend.Riscv.Lint.Asm (liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
+import Backend.Riscv.Lint.RegAlloc (noBlockParams, noReservedRegs)
 import Backend.Riscv.RegAlloc (regAlloc)
 import Backend.Riscv.Virtual (virtualify)
 import Control.Monad (foldM)
@@ -105,8 +105,8 @@ postconditions :: Stage a -> [Lint a]
 postconditions = \case
   Beta _ -> [betaNormal]
   Assoc _ -> [assocNormal]
-  Virtual -> [liftToProgram ssaNormal]
-  RegAlloc -> [liftToProgram noBlockParams]
+  Virtual -> liftToProgram <$> [ssaNormal, noSpillReload]
+  RegAlloc -> liftToProgram <$> [noBlockParams, noReservedRegs]
   _ -> []
 
 compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Bool -> Int -> ByteString -> Eff es Builder

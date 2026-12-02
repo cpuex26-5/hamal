@@ -1,7 +1,7 @@
-module Backend.Riscv.Lint.Asm (liftToProgram, ssaNormal, noEntryPreds, noCriticalEdges, matchingArity) where
+module Backend.Riscv.Lint.Asm (liftToProgram, ssaNormal, noEntryPreds, noCriticalEdges, matchingArity, noSpillReload) where
 
-import Backend.Riscv.Asm (Block (..), FunDef (..), Program (..), Terminator (..))
-import Backend.Riscv.Cfg (defsOf, dominators, reversePostOrder, succs, upwardExposed)
+import Backend.Riscv.Asm (Block (..), FunDef (..), Inst (..), Program (..), Stmt (..), Terminator (..))
+import Backend.Riscv.Cfg (defsOf, dominators, reversePostOrder, successors, upwardExposed)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Lint (Lint, Violation (Violation))
@@ -32,7 +32,7 @@ ssaNormal FunDef {entry, blocks} = uniqueDefs <> defDominatesUse <> noDanglingTa
     noDanglingTargets =
       [ Violation "dangling target" (src, dst)
       | (src, block) <- M.toList blocks
-      , dst <- succs block
+      , dst <- successors block
       , dst `S.notMember` allBids
       ]
 
@@ -43,7 +43,7 @@ noEntryPreds :: Lint (FunDef x f)
 noEntryPreds FunDef {entry, blocks} =
   [ Violation "entry has preds" bid
   | (bid, block) <- M.toList blocks
-  , entry `elem` succs block
+  , entry `elem` successors block
   ]
 
 noCriticalEdges :: Lint (FunDef x f)
@@ -55,7 +55,7 @@ noCriticalEdges FunDef {blocks} =
   ]
   where
     brTargets = concat [[thn, els] | (_, Block {term = Br _ _ _ thn els}) <- M.toList blocks]
-    preds = M.fromListWith (<>) [(suc, [pre]) | (pre, block) <- M.toList blocks, suc <- succs block]
+    preds = M.fromListWith (<>) [(suc, [pre]) | (pre, block) <- M.toList blocks, suc <- successors block]
 
 matchingArity :: Lint (FunDef x f)
 matchingArity FunDef {blocks} =
@@ -66,3 +66,10 @@ matchingArity FunDef {blocks} =
   ]
   where
     params = M.fromList [(bid, (length xparams, length fparams)) | (bid, Block {xparams, fparams}) <- M.toList blocks]
+
+noSpillReload :: Lint (FunDef Id Id)
+noSpillReload FunDef {blocks} =
+  [ Violation "spill/reload" (bid, inst)
+  | (bid, Block {body}) <- M.toList blocks
+  , Let Nothing inst@(Spill {}; Reload {}) <- body
+  ]

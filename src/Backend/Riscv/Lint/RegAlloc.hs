@@ -1,6 +1,7 @@
-module Backend.Riscv.Lint.RegAlloc (noBlockParams) where
+module Backend.Riscv.Lint.RegAlloc (noBlockParams, noReservedRegs) where
 
-import Backend.Riscv.Asm (Block (..), FunDef (..), Terminator (..))
+import Backend.Riscv.Asm (Block (..), FReg, FunDef (..), Terminator (..), XReg (..))
+import Data.Bifoldable (Bifoldable (bifoldMap))
 import Data.Map.Strict qualified as M
 import Lint (Lint, Violation (Violation))
 import Prettyprinter (Pretty)
@@ -15,3 +16,15 @@ noBlockParams FunDef {blocks} =
            TailCall _ xargs fargs -> null xargs && null fargs
            (Br {}; Ret {}; RetUnit {}; Halt) -> True
        ]
+
+noReservedRegs :: Lint (FunDef XReg FReg)
+noReservedRegs FunDef {blocks} =
+  [ Violation "reserved register" (bid, r)
+  | (bid, Block {body, term}) <- M.toList blocks
+  , r <- foldMap xregs body <> xregs term
+  , r `elem` reserved
+  ]
+  where
+    reserved = [Zero, Ra, Sp, Gp]
+    xregs :: (Bifoldable p) => p XReg FReg -> [XReg]
+    xregs = bifoldMap pure (const [])

@@ -2,7 +2,7 @@ module Backend.Riscv.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId
 
 import Basic (Rel)
 import Buildable (Buildable (..))
-import Data.Bifunctor.TH (deriveBifoldable)
+import Data.Bifunctor.TH (deriveBifoldable, deriveBifunctor, deriveBitraversable)
 import Data.ByteString.Builder (string7)
 import Data.Char (toLower)
 import Data.Map.Strict qualified as M
@@ -336,6 +336,32 @@ instance (Buildable x, Buildable f) => Buildable (Operand c x f) where
     OpX x -> build x
     OpF f -> build f
 
+deriving stock instance Functor (Operand c x)
+
+deriveBifunctor ''Operand
 deriveBifoldable ''Operand
+deriveBitraversable ''Operand
+
+deriving stock instance Functor (Terminator c x)
+
+deriveBifunctor ''Terminator
 deriveBifoldable ''Terminator
+deriveBitraversable ''Terminator
+
+deriving stock instance Functor (Inst c x)
+
+deriveBifunctor ''Inst
 deriveBifoldable ''Inst
+deriveBitraversable ''Inst
+
+deriving stock instance Functor (Stmt x)
+
+deriveBifoldable ''Stmt
+deriveBifunctor ''Stmt
+deriveBitraversable ''Stmt
+
+deriving stock instance Functor (Block c x)
+
+deriveBifoldable ''Block
+deriveBifunctor ''Block
+deriveBitraversable ''Block
