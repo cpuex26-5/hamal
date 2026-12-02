@@ -1,4 +1,4 @@
-module Backend.Riscv.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..), expect, unwrapOp) where
+module Backend.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..), expect, unwrapOp) where
 
 import Basic (Rel)
 import Buildable (Buildable (..))

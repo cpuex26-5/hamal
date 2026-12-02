@@ -1,6 +1,6 @@
-module Backend.Riscv.Cfg (successors, predecessors, dominators, defsOf, upwardExposed, reversePostOrder) where
+module Backend.Cfg (successors, predecessors, dominators, defsOf, upwardExposed, reversePostOrder) where
 
-import Backend.Riscv.Asm (Block (..), BlockId, Stmt (..), Terminator (..), unwrapOp)
+import Backend.Asm (Block (..), BlockId, Stmt (..), Terminator (..), unwrapOp)
 import Data.Bifoldable (biList)
 import Data.Bifunctor (second)
 import Data.List (mapAccumL)

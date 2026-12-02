@@ -49,13 +49,13 @@ library
   import: defaults
   -- cabal-gild: discover src
   exposed-modules:
-    Backend.Riscv.Asm
-    Backend.Riscv.Cfg
-    Backend.Riscv.Emit
-    Backend.Riscv.Lint.Asm
-    Backend.Riscv.Lint.RegAlloc
-    Backend.Riscv.RegAlloc
-    Backend.Riscv.Virtual
+    Backend.Asm
+    Backend.Cfg
+    Backend.Emit
+    Backend.Lint.Asm
+    Backend.Lint.RegAlloc
+    Backend.RegAlloc
+    Backend.Virtual
     Basic
     Buildable
     Frontend.Lexer

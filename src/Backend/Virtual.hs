@@ -1,6 +1,6 @@
-module Backend.Riscv.Virtual (virtualify) where
+module Backend.Virtual (virtualify) where
 
-import Backend.Riscv.Asm (Block (..), BlockId (..), Callee (..), FunDef (..), Inst (..), Operand (..), Program (..), RegClass (..), SingClass (..), SomeClass (..), Stmt (..), Terminator (..), expect)
+import Backend.Asm (Block (..), BlockId (..), Callee (..), FunDef (..), Inst (..), Operand (..), Program (..), RegClass (..), SingClass (..), SomeClass (..), Stmt (..), Terminator (..), expect)
 import Basic (Binder (..), Rel (..))
 import Basic qualified as B
 import Data.Bool (bool)

@@ -1,6 +1,6 @@
-module Backend.Riscv.Lint.RegAlloc (noBlockParams, noReservedRegs) where
+module Backend.Lint.RegAlloc (noBlockParams, noReservedRegs) where
 
-import Backend.Riscv.Asm (Block (..), FReg, FunDef (..), Terminator (..), XReg (..))
+import Backend.Asm (Block (..), FReg, FunDef (..), Terminator (..), XReg (..))
 import Data.Bifoldable (Bifoldable (bifoldMap))
 import Data.Map.Strict qualified as M
 import Lint (Lint, Violation (Violation))

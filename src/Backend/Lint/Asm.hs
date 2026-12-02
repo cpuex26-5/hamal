@@ -1,7 +1,7 @@
-module Backend.Riscv.Lint.Asm (liftToProgram, ssaNormal, noEntryPreds, noCriticalEdges, matchingArity, noSpillReload) where
+module Backend.Lint.Asm (liftToProgram, ssaNormal, noEntryPreds, noCriticalEdges, matchingArity, noSpillReload) where
 
-import Backend.Riscv.Asm (Block (..), FunDef (..), Inst (..), Program (..), Stmt (..), Terminator (..))
-import Backend.Riscv.Cfg (defsOf, dominators, reversePostOrder, successors, upwardExposed)
+import Backend.Asm (Block (..), FunDef (..), Inst (..), Program (..), Stmt (..), Terminator (..))
+import Backend.Cfg (defsOf, dominators, reversePostOrder, successors, upwardExposed)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Lint (Lint, Violation (Violation))

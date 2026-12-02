@@ -1,7 +1,7 @@
-module Backend.Riscv.Emit (emit) where
+module Backend.Emit (emit) where
 
-import Backend.Riscv.Asm (Block (..), BlockId (..), Callee (..), FReg (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), Terminator (..), XReg (..))
-import Backend.Riscv.Cfg (reversePostOrder)
+import Backend.Asm (Block (..), BlockId (..), Callee (..), FReg (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), Terminator (..), XReg (..))
+import Backend.Cfg (reversePostOrder)
 import Basic (Rel (..))
 import Buildable (Buildable (build))
 import Control.Monad (unless)

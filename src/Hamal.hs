@@ -1,11 +1,11 @@
 module Hamal (Inspect (..), Stage (..), compile, CompileError (..), stageName) where
 
-import Backend.Riscv.Asm qualified as A
-import Backend.Riscv.Emit (emit)
-import Backend.Riscv.Lint.Asm (liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
-import Backend.Riscv.Lint.RegAlloc (noBlockParams, noReservedRegs)
-import Backend.Riscv.RegAlloc (regAlloc)
-import Backend.Riscv.Virtual (virtualify)
+import Backend.Asm qualified as A
+import Backend.Emit (emit)
+import Backend.Lint.Asm (liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
+import Backend.Lint.RegAlloc (noBlockParams, noReservedRegs)
+import Backend.RegAlloc (regAlloc)
+import Backend.Virtual (virtualify)
 import Control.Monad (foldM)
 import Data.Bool (bool)
 import Data.ByteString.Builder (Builder)
