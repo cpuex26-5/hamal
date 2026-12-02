@@ -1,7 +1,9 @@
-module Backend.Lint.Asm (liftToProgram, ssaNormal, noEntryPreds, noCriticalEdges, matchingArity, noSpillReload) where
+module Backend.Lint.Asm (liftToProgram, ssaNormal, noEntryPreds, noCriticalEdges, matchingArity, noSpillReload, consistentNextUse) where
 
 import Backend.Asm (Block (..), FunDef (..), Inst (..), Program (..), Stmt (..), Terminator (..))
 import Backend.Cfg (defsOf, dominators, reversePostOrder, successors, upwardExposed)
+import Backend.Liveness (NextUse (..), Occ (..), annotateBlock, liveIns, liveOut)
+import Data.Bifoldable (biList)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Lint (Lint, Violation (Violation))
@@ -71,5 +73,35 @@ noSpillReload :: Lint (FunDef Id Id)
 noSpillReload FunDef {blocks} =
   [ Violation "spill/reload" (bid, inst)
   | (bid, Block {body}) <- M.toList blocks
-  , Let Nothing inst@(Spill {}; Reload {}) <- body
+  , Let _ inst@(Spill {}; Reload {}) <- body
   ]
+
+consistentNextUse :: Lint (FunDef Id Id)
+consistentNextUse FunDef {entry, blocks} =
+  [Violation "live-in at entry" (S.toList lin) | let lin = ins M.! entry, not (S.null lin)]
+    <> concatMap check (M.toList blocks)
+  where
+    ins = liveIns blocks
+
+    check (bid, block) =
+      [ Violation "inconsistent next use" (bid, var, pos, next, expect pos var)
+      | (pos, defs, uses) <- sites
+      , Occ {var, next} <- defs <> uses
+      , next /= expect pos var
+      ]
+      where
+        lout = liveOut ins block
+        sites = sitesOf (annotateBlock lout block)
+        useAt = M.fromListWith (flip (<>)) [(var, [pos]) | (pos, _, uses) <- sites, Occ {var} <- uses]
+        expect pos var = case dropWhile (<= pos) (M.findWithDefault [] var useAt) of
+          q : _ -> At q
+          []
+            | var `S.member` lout -> LiveOut
+            | otherwise -> Never
+
+-- | [(pos, defs, uses)]
+sitesOf :: Block c a a -> [(Int, [a], [a])]
+sitesOf Block {xparams, fparams, body, term} =
+  (-1, xparams <> fparams, [])
+    : [(i, foldMap biList dst, biList inst) | (i, Let dst inst) <- zip [0 ..] body]
+      <> [(length body, [], biList term)]

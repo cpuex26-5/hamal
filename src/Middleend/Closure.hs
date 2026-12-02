@@ -11,6 +11,7 @@ import Data.Traversable (mapAccumL)
 import Effectful (Eff, (:>))
 import Effectful.Output.Static.Local.List (Output, output, runOutput)
 import Effectful.Reader.Static (Reader, asks, local, runReader)
+import Fixpoint (fixpoint)
 import Log (Log, logMsg)
 import Middleend.KNormal qualified as K
 import Name (Id, Label (Local))
@@ -114,12 +115,6 @@ freeVars = \case
 knownFuns :: S.Set Id -> K.Exp -> S.Set Id
 knownFuns statics kexp = S.map (.binder) $ fixpoint step top
   where
-    fixpoint f x
-      | x' == x = x
-      | otherwise = fixpoint f x'
-      where
-        x' = f x
-
     top = go kexp
       where
         go = \case

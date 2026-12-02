@@ -2,7 +2,10 @@ module Backend.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..),
 
 import Basic (Rel)
 import Buildable (Buildable (..))
+import Data.Bifoldable (Bifoldable (..))
+import Data.Bifunctor (Bifunctor (..))
 import Data.Bifunctor.TH (deriveBifoldable, deriveBifunctor, deriveBitraversable)
+import Data.Bitraversable (Bitraversable (..))
 import Data.ByteString.Builder (string7)
 import Data.Char (toLower)
 import Data.Map.Strict qualified as M
@@ -365,3 +368,14 @@ deriving stock instance Functor (Block c x)
 deriveBifoldable ''Block
 deriveBifunctor ''Block
 deriveBitraversable ''Block
+
+deriving stock instance Functor (FunDef x)
+
+instance Bifunctor FunDef where
+  bimap f g (FunDef label ret entry blocks) = FunDef label ret entry (bimap f g <$> blocks)
+
+instance Bifoldable FunDef where
+  bifoldMap f g FunDef {blocks} = foldMap (bifoldMap f g) blocks
+
+instance Bitraversable FunDef where
+  bitraverse f g (FunDef label ret entry blocks) = FunDef label ret entry <$> traverse (bitraverse f g) blocks

@@ -54,10 +54,12 @@ library
     Backend.Emit
     Backend.Lint.Asm
     Backend.Lint.RegAlloc
+    Backend.Liveness
     Backend.RegAlloc
     Backend.Virtual
     Basic
     Buildable
+    Fixpoint
     Frontend.Lexer
     Frontend.Parser
     Frontend.SrcSpan

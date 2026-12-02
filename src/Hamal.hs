@@ -2,7 +2,7 @@ module Hamal (Inspect (..), Stage (..), compile, CompileError (..), stageName) w
 
 import Backend.Asm qualified as A
 import Backend.Emit (emit)
-import Backend.Lint.Asm (liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
+import Backend.Lint.Asm (consistentNextUse, liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
 import Backend.Lint.RegAlloc (noBlockParams, noReservedRegs)
 import Backend.RegAlloc (regAlloc)
 import Backend.Virtual (virtualify)
@@ -105,7 +105,7 @@ postconditions :: Stage a -> [Lint a]
 postconditions = \case
   Beta _ -> [betaNormal]
   Assoc _ -> [assocNormal]
-  Virtual -> liftToProgram <$> [ssaNormal, noSpillReload]
+  Virtual -> liftToProgram <$> [ssaNormal, noSpillReload, consistentNextUse]
   RegAlloc -> liftToProgram <$> [noBlockParams, noReservedRegs]
   _ -> []
 

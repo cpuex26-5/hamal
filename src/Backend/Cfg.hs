@@ -6,6 +6,7 @@ import Data.Bifunctor (second)
 import Data.List (mapAccumL)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
+import Fixpoint (fixpoint)
 import Name (Id)
 
 successors :: Block c x f -> [BlockId]
@@ -20,12 +21,6 @@ predecessors blocks = M.map S.toList $ M.fromListWith (<>) [(succs, S.singleton 
 dominators :: BlockId -> M.Map BlockId (Block c x f) -> M.Map BlockId (S.Set BlockId)
 dominators entry blocks = fixpoint step top
   where
-    fixpoint f x
-      | x' == x = x
-      | otherwise = fixpoint f x'
-      where
-        x' = f x
-
     top = M.fromList $ (entry, S.singleton entry) : [(bid, allBids) | bid <- S.toList allBids, bid /= entry]
       where
         allBids = M.keysSet blocks
