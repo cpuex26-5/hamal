@@ -55,8 +55,8 @@ block label xparams fparams m = do
 
 operand :: SingClass c -> Id -> Maybe (Operand c Id Id)
 operand c ident = case c of
-  SGPR -> Just (OpX ident)
-  SFPR -> Just (OpF ident)
+  SGPR -> Just (Gpr ident)
+  SFPR -> Just (Fpr ident)
   SVoid -> Nothing
 
 classOfVar :: (Reader Env :> es) => Id -> Eff es SomeClass
@@ -73,8 +73,8 @@ deliver :: (State Body :> es) => Cont es c r -> Operand c Id Id -> Eff es (Termi
 deliver k op = case k of
   Return -> pure (Ret op)
   Join j -> pure $ case op of
-    OpX x -> Jump j [x] []
-    OpF f -> Jump j [] [f]
+    Gpr x -> Jump j [x] []
+    Fpr f -> Jump j [] [f]
   Bind dst m -> emit (Let dst (Mv op)) *> m
 
 deliverUnit :: Cont es Void r -> Eff es (Terminator r Id Id)
@@ -87,8 +87,8 @@ yield :: (Fresh :> es, State Body :> es) => SingClass c -> Cont es c r -> Inst c
 yield c k inst = case (k, c) of
   (Bind dst m, _) -> emit (Let dst inst) *> m
   (_, SVoid) -> emit (Let Nothing inst) *> deliverUnit k
-  (_, SGPR) -> do t <- fresh "t"; let op = OpX t in emit (Let (Just op) inst) *> deliver k op
-  (_, SFPR) -> do t <- fresh "t"; let op = OpF t in emit (Let (Just op) inst) *> deliver k op
+  (_, SGPR) -> do t <- fresh "t"; let op = Gpr t in emit (Let (Just op) inst) *> deliver k op
+  (_, SFPR) -> do t <- fresh "t"; let op = Fpr t in emit (Let (Just op) inst) *> deliver k op
 
 fill :: (Fresh :> es, Reader Env :> es, State Body :> es) => Id -> Id -> Id -> Eff es ()
 fill arr size initial = do
@@ -96,20 +96,20 @@ fill arr size initial = do
   classOfVar initial >>= \case
     SomeClass SVoid -> pure ()
     SomeClass SGPR -> call initial
-    SomeClass SFPR -> emit (Let (Just (OpX bits)) (BitsOfFloat initial)) *> call bits
+    SomeClass SFPR -> emit (Let (Just (Gpr bits)) (BitsOfFloat initial)) *> call bits
   where
     call val = emit $ Let Nothing (Call (Direct (Global "hamal_fill")) [arr, size, val] [])
 
 loadField :: (State Body :> es) => Id -> (Binder Id T.Type, Int) -> Eff es ()
 loadField base (Binder {name, ty}, offset) = case classOf ty of
-  SomeClass SGPR -> emit $ Let (Just (OpX name)) (Lw offset base)
-  SomeClass SFPR -> emit $ Let (Just (OpF name)) (FLw offset base)
+  SomeClass SGPR -> emit $ Let (Just (Gpr name)) (Lw offset base)
+  SomeClass SFPR -> emit $ Let (Just (Fpr name)) (FLw offset base)
   SomeClass SVoid -> pure ()
 
 storeField :: (State Body :> es) => Id -> (Id, SomeClass, Int) -> Eff es ()
 storeField base (name, c, offset) = case c of
-  SomeClass SGPR -> emit $ Let Nothing (Store (OpX name) offset base)
-  SomeClass SFPR -> emit $ Let Nothing (Store (OpF name) offset base)
+  SomeClass SGPR -> emit $ Let Nothing (Store (Gpr name) offset base)
+  SomeClass SFPR -> emit $ Let Nothing (Store (Fpr name) offset base)
   SomeClass SVoid -> pure ()
 
 vExp :: (Fresh :> es, Reader Env :> es, Reader Statics :> es, Writer (Blocks r) :> es, State Body :> es) => SingClass c -> Cont es c r -> C.Exp -> Eff es (Terminator r Id Id)
@@ -119,12 +119,12 @@ vExp c k = \case
   C.Int n | Refl <- expect c SGPR -> yield c k (Li n)
   C.Float f | Refl <- expect c SFPR -> do
     bits <- fresh "bits"
-    emit $ Let (Just (OpX bits)) (Li (fromIntegral (castFloatToWord32 f)))
+    emit $ Let (Just (Gpr bits)) (Li (fromIntegral (castFloatToWord32 f)))
     yield c k (FloatOfBits bits)
   C.Var name -> case c of
     SVoid -> deliverUnit k
-    SGPR -> deliver k (OpX name)
-    SFPR -> deliver k (OpF name)
+    SGPR -> deliver k (Gpr name)
+    SFPR -> deliver k (Fpr name)
   C.PrimOp op -> vPrimOp c k op
   C.If cnd thn els -> do
     tl <- freshBlock "then"
@@ -134,15 +134,15 @@ vExp c k = \case
       Bind dst suf -> do
         j <- freshBlock "join"
         let (xparams, fparams) = case dst of
-              Just (OpX x) -> ([x], [])
-              Just (OpF f) -> ([], [f])
+              Just (Gpr x) -> ([x], [])
+              Just (Fpr f) -> ([], [f])
               Nothing -> ([], [])
         block j xparams fparams suf
         pure (Join j)
     block tl [] [] (vExp c k' thn)
     block el [] [] (vExp c k' els)
     zero <- fresh "zero"
-    emit $ Let (Just (OpX zero)) (Li 0)
+    emit $ Let (Just (Gpr zero)) (Li 0)
     pure $ Br Neq cnd zero tl el
   C.Let binder rhs body | SomeClass c' <- classOf binder.ty -> do
     let body' = local (M.insert binder.name (SomeClass c')) (vExp c k body)
@@ -154,7 +154,7 @@ vExp c k = \case
     code <- fresh "code"
     emit $ Let (operand SGPR binder.name) (Alloc (4 * length actualFv + 4))
     emit $ Let (operand SGPR code) (La entry)
-    emit $ Let Nothing (Store (OpX code) 0 binder.name)
+    emit $ Let Nothing (Store (Gpr code) 0 binder.name)
     traverse_ (storeField binder.name) (zipWith (\fv offset -> (fv.name, classOf fv.ty, offset)) actualFv [4, 8 ..])
     local (M.insert binder.name (SomeClass SGPR)) (vExp c k body)
   C.AppDir label args -> do
@@ -165,16 +165,16 @@ vExp c k = \case
     cargs <- traverse (\arg -> (arg,) <$> classOfVar arg) args
     let (xargs, fargs) = partitionByClass cargs
     code <- fresh "code"
-    emit $ Let (Just (OpX code)) (Lw 0 closure)
+    emit $ Let (Just (Gpr code)) (Lw 0 closure)
     yield c k (Call (Indirect code) (xargs <> [closure]) fargs)
 
 withDst :: (Fresh :> es, State Body :> es) => Symbol -> Cont es GPR r -> (Id -> Eff es ()) -> Eff es (Terminator r Id Id)
 withDst hint k initialize = case k of
-  Bind (Just (OpX dst)) m -> initialize dst *> m
+  Bind (Just (Gpr dst)) m -> initialize dst *> m
   _ -> do
     dst <- fresh hint
     initialize dst
-    deliver k (OpX dst)
+    deliver k (Gpr dst)
 
 vPrimOp :: forall c es r. (Fresh :> es, Reader Env :> es, Writer (Blocks r) :> es, Reader Statics :> es, State Body :> es) => SingClass c -> Cont es c r -> B.PrimOp Id -> Eff es (Terminator r Id Id)
 vPrimOp c k = \case
@@ -200,7 +200,7 @@ vPrimOp c k = \case
 
     ans <- fresh "ans"
     join <- freshBlock "join"
-    block join [] [ans] (deliver k (OpF ans))
+    block join [] [ans] (deliver k (Fpr ans))
 
     keep <- freshBlock "keep"
     block @es @r keep [] [] $
@@ -210,14 +210,14 @@ vPrimOp c k = \case
     deccasted <- fresh "deccasted"
     withDec <- freshBlock "decrement"
     block @es @r withDec [] [] do
-      emit $ Let (Just (OpX dec)) (Addi rounded (-1))
-      emit $ Let (Just (OpF deccasted)) (FloatOfInt dec)
+      emit $ Let (Just (Gpr dec)) (Addi rounded (-1))
+      emit $ Let (Just (Fpr deccasted)) (FloatOfInt dec)
       pure (Jump join [] [deccasted])
 
-    emit $ Let (Just (OpX rounded)) (IntOfFloat f)
-    emit $ Let (Just (OpF casted)) (FloatOfInt rounded)
-    emit $ Let (Just (OpX flag)) (Fle casted f)
-    emit $ Let (Just (OpX zero)) (Li 0)
+    emit $ Let (Just (Gpr rounded)) (IntOfFloat f)
+    emit $ Let (Just (Fpr casted)) (FloatOfInt rounded)
+    emit $ Let (Just (Gpr flag)) (Fle casted f)
+    emit $ Let (Just (Gpr zero)) (Li 0)
     pure (Br Neq flag zero keep withDec)
   B.Set cmp lhs rhs | Refl <- expect c SGPR -> case cmp of
     B.ICmp rel -> case rel of
@@ -237,27 +237,27 @@ vPrimOp c k = \case
     where
       via cont inst = do
         t <- fresh "via"
-        emit $ Let (Just (OpX t)) inst
+        emit $ Let (Just (Gpr t)) inst
         yield c k (cont t)
   B.Tuple idents | Refl <- expect c SGPR -> withDst "tuple" k \tuple -> do
     static <- asks @Statics (M.lookup tuple)
-    emit $ Let (Just (OpX tuple)) (maybe (Alloc (4 * length idents)) Li static)
+    emit $ Let (Just (Gpr tuple)) (maybe (Alloc (4 * length idents)) Li static)
     classes <- traverse classOfVar idents
     traverse_ (storeField tuple) (zip3 idents classes [0, 4 ..])
   B.Array size initial | Refl <- expect c SGPR -> withDst "arr" k \arr -> do
     asks @Statics (M.lookup arr) >>= \case
-      Just addr -> emit $ Let (Just (OpX arr)) (Li addr)
+      Just addr -> emit $ Let (Just (Gpr arr)) (Li addr)
       Nothing -> do
         bytes <- fresh "bytes"
-        emit $ Let (Just (OpX bytes)) (Slli size 2)
-        emit $ Let (Just (OpX arr)) (AllocDyn bytes)
+        emit $ Let (Just (Gpr bytes)) (Slli size 2)
+        emit $ Let (Just (Gpr arr)) (AllocDyn bytes)
     fill arr size initial
   B.Get arr idx -> do
     baseM <- asks @Statics (M.lookup arr)
     offset <- fresh "offset"
     addr <- fresh "addr"
-    emit $ Let (Just (OpX offset)) (Slli idx 2)
-    emit $ Let (Just (OpX addr)) (maybe (Add offset arr) (Addi offset) baseM)
+    emit $ Let (Just (Gpr offset)) (Slli idx 2)
+    emit $ Let (Just (Gpr addr)) (maybe (Add offset arr) (Addi offset) baseM)
     case c of
       SGPR -> yield c k (Lw 0 addr)
       SFPR -> yield c k (FLw 0 addr)
@@ -270,23 +270,23 @@ vPrimOp c k = \case
     case operand crhs rhs of
       Nothing -> deliverUnit k
       Just op -> do
-        emit $ Let (Just (OpX offset)) (Slli idx 2)
-        emit $ Let (Just (OpX addr)) (maybe (Add offset arr) (Addi offset) baseM)
+        emit $ Let (Just (Gpr offset)) (Slli idx 2)
+        emit $ Let (Just (Gpr addr)) (maybe (Add offset arr) (Addi offset) baseM)
         yield c k (Store op 0 addr)
   B.FloatOfInt n | Refl <- expect c SFPR -> yield c k (FloatOfInt n)
   B.IntOfFloat f | Refl <- expect c SGPR -> yield c k (IntOfFloat f)
   B.In {} | Refl <- expect c SGPR -> do
     base <- fresh "base"
-    emit $ Let (Just (OpX base)) (Li mmioBase)
+    emit $ Let (Just (Gpr base)) (Li mmioBase)
     yield c k (In base)
   B.Out x | Refl <- expect c SVoid -> do
     base <- fresh "base"
-    emit $ Let (Just (OpX base)) (Li mmioBase)
+    emit $ Let (Just (Gpr base)) (Li mmioBase)
     yield c k (Out base x)
   B.Coerce x ->
     classOfVar x >>= \(SomeClass c') -> case (c', c) of
-      (SGPR, SGPR) -> deliver k (OpX x)
-      (SFPR, SFPR) -> deliver k (OpF x)
+      (SGPR, SGPR) -> deliver k (Gpr x)
+      (SFPR, SFPR) -> deliver k (Fpr x)
       (SGPR, SFPR) -> yield c k (FloatOfBits x)
       (SFPR, SGPR) -> yield c k (BitsOfFloat x)
       (_, SVoid) -> deliverUnit k
@@ -318,7 +318,7 @@ vFunc C.FunDef {binder, params, captured, rhs} = case binder.ty of
         block entry (xparams <> self) fparams do
           traverse_ (loadField binder.name) (zip formalFv [4, 8 ..])
           for_ statics \(name, addr) ->
-            emit $ Let (Just (OpX name)) (Li addr)
+            emit $ Let (Just (Gpr name)) (Li addr)
           vExp cret Return rhs
     pure FunDef {label = Local binder.name, ret = cret, entry, blocks}
   _ -> error "unreachable(vFunc): rhs of FunDef is not a function."

@@ -20,8 +20,8 @@ allocInst :: (forall c. Operand c XReg FReg -> Id -> Stmt XReg FReg) -> Inst r I
 allocInst reload = \case
   Li imm -> pure (Li imm)
   La label -> pure (La label)
-  Mv (OpX x) -> Mv . OpX <$> rx T0 x
-  Mv (OpF f) -> Mv . OpF <$> rf Ft0 f
+  Mv (Gpr x) -> Mv . Gpr <$> rx T0 x
+  Mv (Fpr f) -> Mv . Fpr <$> rf Ft0 f
   Neg x -> Neg <$> rx T0 x
   Add lhs rhs -> Add <$> rx T0 lhs <*> rx T1 rhs
   Addi lhs imm -> Addi <$> rx T0 lhs <*> pure imm
@@ -34,8 +34,8 @@ allocInst reload = \case
   Seqz x -> Seqz <$> rx T0 x
   Snez x -> Snez <$> rx T0 x
   Lw offset addr -> Lw offset <$> rx T0 addr
-  Store (OpX x) offset addr -> Store . OpX <$> rx T0 x <*> pure offset <*> rx T1 addr
-  Store (OpF f) offset addr -> Store . OpF <$> rf Ft0 f <*> pure offset <*> rx T1 addr
+  Store (Gpr x) offset addr -> Store . Gpr <$> rx T0 x <*> pure offset <*> rx T1 addr
+  Store (Fpr f) offset addr -> Store . Fpr <$> rf Ft0 f <*> pure offset <*> rx T1 addr
   Call callee xargs fargs ->
     Call
       <$> traverse (rx T0) callee
@@ -62,8 +62,8 @@ allocInst reload = \case
   AllocDyn size -> AllocDyn <$> rx T0 size
   (Spill {}; Reload {}) -> error "unreachable"
   where
-    rx x ident = ([reload (OpX x) ident], x)
-    rf f ident = ([reload (OpF f) ident], f)
+    rx x ident = ([reload (Gpr x) ident], x)
+    rf f ident = ([reload (Fpr f) ident], f)
 
 allocFun :: FunDef Id Id -> FunDef XReg FReg
 allocFun FunDef {label, ret, entry, blocks} =
@@ -84,25 +84,25 @@ allocFun FunDef {label, ret, entry, blocks} =
       where
         prologue
           | bid == entry =
-              [spill xp (OpX xr) | (xr, xp) <- assignRegs xargRegs xparams]
-                <> [spill fp (OpF fr) | (fr, fp) <- assignRegs fargRegs fparams]
+              [spill xp (Gpr xr) | (xr, xp) <- assignRegs xargRegs xparams]
+                <> [spill fp (Fpr fr) | (fr, fp) <- assignRegs fargRegs fparams]
           | otherwise = []
         (pre, term') = allocTerm term
 
     allocTerm :: Terminator r Id Id -> ([Stmt XReg FReg], Terminator r XReg FReg)
     allocTerm = \case
       Jump j xargs fargs ->
-        ( concat [[reload (OpX T0) arg, spill prm (OpX T0)] | (arg, prm) <- zip xargs xparams]
-            <> concat [[reload (OpF Ft0) arg, spill prm (OpF Ft0)] | (arg, prm) <- zip fargs fparams]
+        ( concat [[reload (Gpr T0) arg, spill prm (Gpr T0)] | (arg, prm) <- zip xargs xparams]
+            <> concat [[reload (Fpr Ft0) arg, spill prm (Fpr Ft0)] | (arg, prm) <- zip fargs fparams]
         , Jump j [] []
         )
         where
           Block {xparams, fparams} = blocks M.! j
-      Br rel lhs rhs thn els -> ([reload (OpX T0) lhs, reload (OpX T1) rhs], Br rel T0 T1 thn els)
+      Br rel lhs rhs thn els -> ([reload (Gpr T0) lhs, reload (Gpr T1) rhs], Br rel T0 T1 thn els)
       RetUnit -> ([], RetUnit)
-      Ret (OpX x) -> let reg = OpX A0 in ([reload reg x], Ret reg)
-      Ret (OpF f) -> let reg = OpF Fa0 in ([reload reg f], Ret reg)
-      TailCall callee _ _ -> (foldMap (pure . reload (OpX T0)) callee, TailCall (T0 <$ callee) [] [])
+      Ret (Gpr x) -> let reg = Gpr A0 in ([reload reg x], Ret reg)
+      Ret (Fpr f) -> let reg = Fpr Fa0 in ([reload reg f], Ret reg)
+      TailCall callee _ _ -> (foldMap (pure . reload (Gpr T0)) callee, TailCall (T0 <$ callee) [] [])
       Halt -> ([], Halt)
 
     allocStmt :: Stmt Id Id -> [Stmt XReg FReg]
@@ -114,8 +114,8 @@ allocFun FunDef {label, ret, entry, blocks} =
         (restoring, inst') = allocInst reload inst
         retReg :: Operand c Id Id -> Operand c XReg FReg
         retReg = \case
-          OpX {} -> OpX A0
-          OpF {} -> OpF Fa0
+          Gpr {} -> Gpr A0
+          Fpr {} -> Fpr Fa0
 
 regAlloc :: Program Id Id -> Program XReg FReg
 regAlloc (Program heapBase fundefs main) = Program heapBase (allocFun <$> fundefs) (allocFun main)

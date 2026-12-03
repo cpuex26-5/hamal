@@ -46,15 +46,15 @@ data Block (r :: RegClass) x f = Block
   deriving stock (Show)
 
 data Operand (c :: RegClass) x f where
-  OpX :: x -> Operand GPR x f
-  OpF :: f -> Operand FPR x f
+  Gpr :: x -> Operand GPR x f
+  Fpr :: f -> Operand FPR x f
 
 deriving stock instance (Eq x, Eq f) => Eq (Operand c x f)
 
 unwrapOp :: Operand c a a -> a
 unwrapOp = \case
-  OpX x -> x
-  OpF f -> f
+  Gpr x -> x
+  Fpr f -> f
 
 newtype Slot
   = SpillSlot Id
@@ -225,8 +225,8 @@ instance Pretty (SingClass c) where
     SVoid -> "void"
 
 instance (Pretty x, Pretty f) => Pretty (Operand c x f) where
-  pretty (OpX x) = pretty x
-  pretty (OpF f) = pretty f
+  pretty (Gpr x) = pretty x
+  pretty (Fpr f) = pretty f
 
 instance Pretty BlockId where
   pretty (BlockId ident) = "^" <> pretty ident
@@ -336,8 +336,8 @@ instance Pretty FReg where
 
 instance (Buildable x, Buildable f) => Buildable (Operand c x f) where
   build = \case
-    OpX x -> build x
-    OpF f -> build f
+    Gpr x -> build x
+    Fpr f -> build f
 
 deriving stock instance Functor (Operand c x)
 

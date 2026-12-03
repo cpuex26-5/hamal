@@ -53,8 +53,8 @@ emitInst rdM = \case
   Li imm -> for_ rdM \rd -> emitI "li" [build rd, BB.intDec imm]
   La label -> for_ rdM \rd -> emitI "la" [build rd, build label]
   Mv rs -> case rs of
-    OpX x -> for_ rdM \rd -> unless (rs == rd) $ emitI "mv" [build rd, build x]
-    OpF f -> for_ rdM \rd -> unless (rs == rd) $ emitI "fmv.s" [build rd, build f]
+    Gpr x -> for_ rdM \rd -> unless (rs == rd) $ emitI "mv" [build rd, build x]
+    Fpr f -> for_ rdM \rd -> unless (rs == rd) $ emitI "fmv.s" [build rd, build f]
   Neg rs -> for_ rdM \rd -> emitI "sub" [build rd, build Zero, build rs]
   Add rs1 rs2 -> for_ rdM \rd -> emitI "add" [build rd, build rs1, build rs2]
   Addi rs1 imm -> for_ rdM \rd -> emitI "addi" [build rd, build rs1, BB.intDec imm]
@@ -68,18 +68,18 @@ emitInst rdM = \case
   Snez rs -> for_ rdM \rd -> emitI "sltu" [build rd, build Zero, build rs]
   Lw offset rs -> for_ rdM \rd -> emitI "lw" [build rd, memFormat offset rs]
   Store rs offset addr -> case rs of
-    OpX x -> emitI "sw" [build x, memFormat offset addr]
-    OpF f -> emitI "fsw" [build f, memFormat offset addr]
+    Gpr x -> emitI "sw" [build x, memFormat offset addr]
+    Fpr f -> emitI "fsw" [build f, memFormat offset addr]
   Call (Direct label) _ _ -> do
     emitI "call" [build label]
     for_ rdM \case
-      OpX x -> unless (x == A0) $ emitI "mv" [build x, build A0]
-      OpF f -> unless (f == Fa0) $ emitI "fmv.s" [build f, build Fa0]
+      Gpr x -> unless (x == A0) $ emitI "mv" [build x, build A0]
+      Fpr f -> unless (f == Fa0) $ emitI "fmv.s" [build f, build Fa0]
   Call (Indirect code) _ _ -> do
     emitI "jalr" [build code]
     for_ rdM \case
-      OpX x -> unless (x == A0) $ emitI "mv" [build x, build A0]
-      OpF f -> unless (f == Fa0) $ emitI "fmv.s" [build f, build Fa0]
+      Gpr x -> unless (x == A0) $ emitI "mv" [build x, build A0]
+      Fpr f -> unless (f == Fa0) $ emitI "fmv.s" [build f, build Fa0]
   FNeg rs -> for_ rdM \rd -> emitI "fneg.s" [build rd, build rs]
   FAdd lhs rhs -> for_ rdM \rd -> emitI "fadd.s" [build rd, build lhs, build rhs]
   FSub lhs rhs -> for_ rdM \rd -> emitI "fsub.s" [build rd, build lhs, build rhs]
@@ -95,7 +95,7 @@ emitInst rdM = \case
   IntOfFloat rs -> for_ rdM \rd -> emitI "fcvt.w.s" [build rd, build rs]
   FloatOfBits rs -> for_ rdM \rd -> emitI "fmv.w.x" [build rd, build rs]
   BitsOfFloat rs -> for_ rdM \rd -> emitI "fmv.x.w" [build rd, build rs]
-  In base -> emitI "lw" [build (fromMaybe (OpX Zero) rdM), memFormat 4 base]
+  In base -> emitI "lw" [build (fromMaybe (Gpr Zero) rdM), memFormat 4 base]
   Out base rs -> emitI "sw" [build rs, memFormat 0 base]
   Alloc size -> do
     emitI "addi" [build regHp, build regHp, BB.intDec size]
@@ -106,13 +106,13 @@ emitInst rdM = \case
   Spill (SpillSlot spill) reg -> do
     offset <- asks @Frame (\frame -> frame.offsets M.! spill)
     case reg of
-      OpX rs -> emitI "sw" [build rs, memFormat offset Sp]
-      OpF fs -> emitI "fsw" [build fs, memFormat offset Sp]
+      Gpr rs -> emitI "sw" [build rs, memFormat offset Sp]
+      Fpr fs -> emitI "fsw" [build fs, memFormat offset Sp]
   Reload (SpillSlot spill) -> for_ rdM \reg -> do
     offset <- asks @Frame (\frame -> frame.offsets M.! spill)
     case reg of
-      OpX rd -> emitI "lw" [build rd, memFormat offset Sp]
-      OpF fd -> emitI "flw" [build fd, memFormat offset Sp]
+      Gpr rd -> emitI "lw" [build rd, memFormat offset Sp]
+      Fpr fd -> emitI "flw" [build fd, memFormat offset Sp]
 
 emitStmt :: (Writer BB.Builder :> es, Reader Frame :> es) => Stmt XReg FReg -> Eff es ()
 emitStmt (Let dst inst) = emitInst dst inst

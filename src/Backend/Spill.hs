@@ -18,8 +18,8 @@ spillFun FunDef {label, ret, entry, blocks} = FunDef label ret entry <$> travers
 spillBlock :: (Fresh :> es) => Block c Id Id -> Eff es (Block c Id Id)
 spillBlock Block {xparams, fparams, body, term} = do
   let prologue =
-        [Let Nothing (Spill (SpillSlot xparam) (OpX xparam)) | xparam <- xparams]
-          <> [Let Nothing (Spill (SpillSlot fparam) (OpF fparam)) | fparam <- fparams]
+        [Let Nothing (Spill (SpillSlot xparam) (Gpr xparam)) | xparam <- xparams]
+          <> [Let Nothing (Spill (SpillSlot fparam) (Fpr fparam)) | fparam <- fparams]
   body' <- concat <$> traverse spillStmt body
   (epilogue, term') <- spillTerm term
   pure $ Block xparams fparams (prologue <> body' <> epilogue) term'
@@ -53,7 +53,7 @@ reload (xargs, fargs) = do
   xpairs <- nubOrd <$> traverse (\src -> (src,) <$> refresh src) xargs
   fpairs <- nubOrd <$> traverse (\src -> (src,) <$> refresh src) fargs
   pure
-    ( [Let (Just (OpX dst)) (Reload (SpillSlot src)) | (src, dst) <- xpairs]
-        <> [Let (Just (OpF dst)) (Reload (SpillSlot src)) | (src, dst) <- fpairs]
+    ( [Let (Just (Gpr dst)) (Reload (SpillSlot src)) | (src, dst) <- xpairs]
+        <> [Let (Just (Fpr dst)) (Reload (SpillSlot src)) | (src, dst) <- fpairs]
     , M.fromList $ xpairs <> fpairs
     )
