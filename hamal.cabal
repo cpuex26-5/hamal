@@ -49,6 +49,7 @@ library
   import: defaults
   -- cabal-gild: discover src
   exposed-modules:
+    Backend.Abi
     Backend.Asm
     Backend.Cfg
     Backend.Emit

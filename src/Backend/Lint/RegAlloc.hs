@@ -1,5 +1,6 @@
 module Backend.Lint.RegAlloc (noBlockParams, noReservedRegs) where
 
+import Backend.Abi (reserved)
 import Backend.Asm (Block (..), FReg, FunDef (..), Terminator (..), XReg (..))
 import Data.Bifoldable (Bifoldable (bifoldMap))
 import Data.Map.Strict qualified as M
@@ -25,6 +26,5 @@ noReservedRegs FunDef {blocks} =
   , r `elem` reserved
   ]
   where
-    reserved = [Zero, Ra, Sp, Gp]
     xregs :: (Bifoldable p) => p XReg FReg -> [XReg]
     xregs = bifoldMap pure (const [])

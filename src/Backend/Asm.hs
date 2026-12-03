@@ -169,7 +169,7 @@ data XReg
   | T4
   | T5
   | T6
-  deriving stock (Show, Eq, Enum)
+  deriving stock (Show, Eq, Ord, Enum)
 
 data FReg
   = Ft0
@@ -204,7 +204,7 @@ data FReg
   | Ft9
   | Ft10
   | Ft11
-  deriving stock (Show, Eq, Enum)
+  deriving stock (Show, Eq, Ord, Enum)
 
 deriving stock instance Show (SingClass c)
 
