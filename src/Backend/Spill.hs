@@ -3,7 +3,6 @@ module Backend.Spill (spill) where
 import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), Terminator (..))
 import Data.Bifoldable (Bifoldable (bifoldMap))
 import Data.Bifunctor (bimap)
-import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as M
 import Effectful (Eff, (:>))
@@ -50,8 +49,8 @@ operands = bifoldMap (\x -> ([x], [])) (\f -> ([], [f]))
 
 reload :: (Fresh :> es) => ([Id], [Id]) -> Eff es ([Stmt Id Id], M.Map Id Id)
 reload (xargs, fargs) = do
-  xpairs <- nubOrd <$> traverse (\src -> (src,) <$> refresh src) xargs
-  fpairs <- nubOrd <$> traverse (\src -> (src,) <$> refresh src) fargs
+  xpairs <- traverse (\src -> (src,) <$> refresh src) xargs
+  fpairs <- traverse (\src -> (src,) <$> refresh src) fargs
   pure
     ( [Let (Just (Gpr dst)) (Reload (SpillSlot src)) | (src, dst) <- xpairs]
         <> [Let (Just (Fpr dst)) (Reload (SpillSlot src)) | (src, dst) <- fpairs]

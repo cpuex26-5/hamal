@@ -111,7 +111,7 @@ postconditions = \case
   Beta _ -> [betaNormal]
   Assoc _ -> [assocNormal]
   Virtual -> liftToProgram <$> [ssaNormal, noSpillReload, consistentNextUse]
-  Spill -> liftToProgram <$> [ssaNormal, noLiveIns]
+  Spill -> liftToProgram <$> [ssaNormal, noLiveIns, consistentNextUse]
   RegAlloc -> liftToProgram <$> [noBlockParams, noReservedRegs]
   _ -> []
 
