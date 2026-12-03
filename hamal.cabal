@@ -55,6 +55,7 @@ library
     Backend.Lint.Asm
     Backend.Lint.RegAlloc
     Backend.Liveness
+    Backend.ParallelMove
     Backend.RegAlloc
     Backend.Virtual
     Basic
