@@ -4,7 +4,9 @@ import Backend.Asm qualified as A
 import Backend.Emit (emit)
 import Backend.Lint.Asm (consistentNextUse, liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
 import Backend.Lint.RegAlloc (noBlockParams, noReservedRegs)
+import Backend.Lint.Spill (noLiveIns)
 import Backend.RegAlloc (regAlloc)
+import Backend.Spill (spill)
 import Backend.Virtual (virtualify)
 import Control.Monad (foldM)
 import Data.Bool (bool)
@@ -46,6 +48,7 @@ data Stage a where
   Optimized :: Stage K.Exp
   Closure :: Stage C.Program
   Virtual :: Stage (A.Program Id Id)
+  Spill :: Stage (A.Program Id Id)
   RegAlloc :: Stage (A.Program A.XReg A.FReg)
 
 stageName :: Stage a -> String
@@ -62,6 +65,7 @@ stageName = \case
   Optimized -> "optimized"
   Closure -> "closure"
   Virtual -> "virtual"
+  Spill -> "spill"
   RegAlloc -> "regalloc"
 
 data Inspect :: Effect where
@@ -95,6 +99,7 @@ invariants = \case
   Optimized -> kInvariants
   Closure -> cInvariants
   Virtual -> bInvariants
+  Spill -> bInvariants
   RegAlloc -> bInvariants
   where
     kInvariants = [uniqueBinding, wellScoped]
@@ -106,6 +111,7 @@ postconditions = \case
   Beta _ -> [betaNormal]
   Assoc _ -> [assocNormal]
   Virtual -> liftToProgram <$> [ssaNormal, noSpillReload, consistentNextUse]
+  Spill -> liftToProgram <$> [ssaNormal, noLiveIns]
   RegAlloc -> liftToProgram <$> [noBlockParams, noReservedRegs]
   _ -> []
 
@@ -117,6 +123,7 @@ compile enableLint limit input = runFresh do
   middle <- stage Optimized $ optimize knorm
   closure <- stage Closure . closureConvert $ middle
   virtual <- stage Virtual . virtualify $ closure
+  _ <- stage Spill (spill virtual)
   regalloc <- stage RegAlloc . pure . regAlloc $ virtual
   emit regalloc
   where

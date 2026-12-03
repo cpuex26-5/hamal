@@ -55,9 +55,11 @@ library
     Backend.Emit
     Backend.Lint.Asm
     Backend.Lint.RegAlloc
+    Backend.Lint.Spill
     Backend.Liveness
     Backend.ParallelMove
     Backend.RegAlloc
+    Backend.Spill
     Backend.Virtual
     Basic
     Buildable
