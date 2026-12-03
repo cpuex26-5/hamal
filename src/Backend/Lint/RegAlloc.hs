@@ -1,7 +1,7 @@
-module Backend.Lint.RegAlloc (noBlockParams, noReservedRegs) where
+module Backend.Lint.RegAlloc (noBlockParams, noReservedRegs, callingConvention) where
 
-import Backend.Abi (reserved)
-import Backend.Asm (Block (..), FReg, FunDef (..), Terminator (..), XReg (..))
+import Backend.Abi (Abi (..), fabi, reserved, xabi)
+import Backend.Asm (Block (..), FReg, FunDef (..), Operand (..), Terminator (..), XReg (..))
 import Data.Bifoldable (Bifoldable (bifoldMap))
 import Data.Map.Strict qualified as M
 import Lint (Lint, Violation (Violation))
@@ -28,3 +28,20 @@ noReservedRegs FunDef {blocks} =
   where
     xregs :: (Bifoldable p) => p XReg FReg -> [XReg]
     xregs = bifoldMap pure (const [])
+
+callingConvention :: Lint (FunDef XReg FReg)
+callingConvention FunDef {entry, blocks} =
+  [ Violation "invalid entry parameters" (xparams, fparams)
+  | Block {xparams, fparams} <- pure (blocks M.! entry)
+  , take (length xparams) xabi.args /= xparams || take (length fparams) fabi.args /= fparams
+  ]
+    <> [ Violation "invalid arguments" (bid, term)
+       | (bid, Block {term = term@(Jump _ xargs fargs)}) <- M.toList blocks
+       , take (length xargs) xabi.args /= xargs || take (length fargs) fabi.args /= fargs
+       ]
+    <> [ Violation "invalid return" (bid, term)
+       | (bid, Block {term = term@(Ret r)}) <- M.toList blocks
+       , case r of
+           Gpr x -> x /= xabi.ret
+           Fpr f -> f /= fabi.ret
+       ]
