@@ -1,4 +1,4 @@
-module Backend.Lint.RegAlloc (noReservedRegs, callingConvention) where
+module Backend.Lint.Color (noReservedRegs, callingConvention) where
 
 import Backend.Abi (Abi (..), fabi, reserved, xabi)
 import Backend.Asm (Block (..), FReg, FunDef (..), Inst (..), Operand (..), Stmt (..), Terminator (..), XReg (..))

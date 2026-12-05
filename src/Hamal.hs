@@ -4,7 +4,7 @@ import Backend.Asm qualified as A
 import Backend.Color (color)
 import Backend.Emit (emit)
 import Backend.Lint.Asm (consistentNextUse, liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
-import Backend.Lint.RegAlloc (callingConvention, noReservedRegs)
+import Backend.Lint.Color (callingConvention, noReservedRegs)
 import Backend.Lint.Spill (noLiveIns)
 import Backend.Spill (spill)
 import Backend.Virtual (virtualify)
@@ -51,7 +51,6 @@ data Stage a where
   Virtual :: Stage (A.Program Id Id)
   Spill :: Stage (A.Program Id Id)
   Color :: Stage (A.Program (Id, A.XReg) (Id, A.FReg))
-  RegAlloc :: Stage (A.Program A.XReg A.FReg)
 
 stageName :: Stage a -> String
 stageName = \case
@@ -69,7 +68,6 @@ stageName = \case
   Virtual -> "virtual"
   Spill -> "spill"
   Color -> "color"
-  RegAlloc -> "regalloc"
 
 data Inspect :: Effect where
   Inspect :: (Show a) => Stage a -> a -> Inspect m ()
@@ -104,7 +102,6 @@ invariants = \case
   Virtual -> bInvariants
   Spill -> bInvariants
   Color -> bInvariants
-  RegAlloc -> bInvariants
   where
     kInvariants = [uniqueBinding, wellScoped]
     cInvariants = [closedFunDef, closedMain]
@@ -116,7 +113,7 @@ postconditions = \case
   Assoc _ -> [assocNormal]
   Virtual -> liftToProgram <$> [ssaNormal, noSpillReload, consistentNextUse]
   Spill -> liftToProgram <$> [ssaNormal, noLiveIns, consistentNextUse]
-  RegAlloc -> liftToProgram <$> [callingConvention, noReservedRegs]
+  Color -> liftToProgram <$> [callingConvention . bimap snd snd, noReservedRegs . bimap snd snd]
   _ -> []
 
 compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Bool -> Int -> ByteString -> Eff es Builder
@@ -129,8 +126,7 @@ compile enableLint limit input = runFresh do
   virtual <- stage Virtual . virtualify $ closure
   spilled <- stage Spill (spill virtual)
   colored <- stage Color . pure . color $ spilled
-  regalloc <- stage RegAlloc . pure . bimap snd snd $ colored
-  emit regalloc
+  emit . bimap snd snd $ colored
   where
     stage :: (Show a, Inspect :> es, Error CompileError :> es) => Stage a -> Eff es a -> Eff es a
     stage s m = do

@@ -56,7 +56,7 @@ library
     Backend.Color
     Backend.Emit
     Backend.Lint.Asm
-    Backend.Lint.RegAlloc
+    Backend.Lint.Color
     Backend.Lint.Spill
     Backend.Liveness
     Backend.ParallelMove
