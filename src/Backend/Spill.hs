@@ -1,6 +1,6 @@
 module Backend.Spill (spill) where
 
-import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), Terminator (..))
+import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), Terminator (..), unwrapOp)
 import Data.Bifoldable (Bifoldable (bifoldMap))
 import Data.Bifunctor (bimap)
 import Data.Foldable (toList)
@@ -26,7 +26,10 @@ spillBlock Block {xparams, fparams, body, term} = do
 spillStmt :: (Fresh :> es) => Stmt Id Id -> Eff es [Stmt Id Id]
 spillStmt (Let dst inst) = do
   (reloads, subst) <- reload (operands inst)
-  pure $ reloads <> [Let dst $ bimap (subst M.!) (subst M.!) inst]
+  pure $
+    reloads
+      <> [Let dst $ bimap (subst M.!) (subst M.!) inst]
+      <> [Let Nothing $ Spill (SpillSlot (unwrapOp d)) d | Just d <- pure dst]
 
 spillTerm :: (Fresh :> es) => Terminator r Id Id -> Eff es ([Stmt Id Id], Terminator r Id Id)
 spillTerm = \case

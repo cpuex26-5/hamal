@@ -23,6 +23,7 @@ data Frame = Frame
   { size :: Int
   , offsets :: M.Map Id Int
   }
+  deriving stock (Show)
 
 regHp :: XReg
 regHp = Gp
@@ -32,10 +33,9 @@ frameOf blocks = Frame (length slots * 4 + 4) offsets
   where
     slots =
       nubOrd
-        [ ident
+        [ slot
         | (_, Block {body}) <- M.toList blocks
-        , Let Nothing (Spill slot _) <- body
-        , (SpillSlot ident) <- pure slot
+        , Let _ (Spill (SpillSlot slot) _) <- body
         ]
     offsets = M.fromList (slots `zip` [0, 4 ..])
 
@@ -70,16 +70,8 @@ emitInst rdM = \case
   Store rs offset addr -> case rs of
     Gpr x -> emitI "sw" [build x, memFormat offset addr]
     Fpr f -> emitI "fsw" [build f, memFormat offset addr]
-  Call (Direct label) _ _ -> do
-    emitI "call" [build label]
-    for_ rdM \case
-      Gpr x -> unless (x == A0) $ emitI "mv" [build x, build A0]
-      Fpr f -> unless (f == Fa0) $ emitI "fmv.s" [build f, build Fa0]
-  Call (Indirect code) _ _ -> do
-    emitI "jalr" [build code]
-    for_ rdM \case
-      Gpr x -> unless (x == A0) $ emitI "mv" [build x, build A0]
-      Fpr f -> unless (f == Fa0) $ emitI "fmv.s" [build f, build Fa0]
+  Call (Direct label) _ _ -> emitI "call" [build label]
+  Call (Indirect code) _ _ -> emitI "jalr" [build code]
   FNeg rs -> for_ rdM \rd -> emitI "fneg.s" [build rd, build rs]
   FAdd lhs rhs -> for_ rdM \rd -> emitI "fadd.s" [build rd, build lhs, build rhs]
   FSub lhs rhs -> for_ rdM \rd -> emitI "fsub.s" [build rd, build lhs, build rhs]
