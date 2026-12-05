@@ -1,7 +1,7 @@
 module Backend.Lint.RegAlloc (noBlockParams, noReservedRegs, callingConvention) where
 
 import Backend.Abi (Abi (..), fabi, reserved, xabi)
-import Backend.Asm (Block (..), FReg, FunDef (..), Operand (..), Terminator (..), XReg (..))
+import Backend.Asm (Block (..), FReg, FunDef (..), Inst (..), Operand (..), Stmt (..), Terminator (..), XReg (..))
 import Data.Bifoldable (Bifoldable (bifoldMap))
 import Data.Map.Strict qualified as M
 import Lint (Lint, Violation (Violation))
@@ -37,6 +37,11 @@ callingConvention FunDef {entry, blocks} =
   ]
     <> [ Violation "invalid arguments" (bid, term)
        | (bid, Block {term = term@(Jump _ xargs fargs)}) <- M.toList blocks
+       , take (length xargs) xabi.args /= xargs || take (length fargs) fabi.args /= fargs
+       ]
+    <> [ Violation "invalid arguments" (bid, body)
+       | (bid, Block {body}) <- M.toList blocks
+       , Let _ (Call _ xargs fargs) <- body
        , take (length xargs) xabi.args /= xargs || take (length fargs) fabi.args /= fargs
        ]
     <> [ Violation "invalid return" (bid, term)
