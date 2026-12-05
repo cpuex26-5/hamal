@@ -1,14 +1,15 @@
 module Hamal (Inspect (..), Stage (..), compile, CompileError (..), stageName) where
 
 import Backend.Asm qualified as A
+import Backend.Color (color)
 import Backend.Emit (emit)
 import Backend.Lint.Asm (consistentNextUse, liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
-import Backend.Lint.RegAlloc (noBlockParams, noReservedRegs)
+import Backend.Lint.RegAlloc (callingConvention, noReservedRegs)
 import Backend.Lint.Spill (noLiveIns)
-import Backend.RegAlloc (regAlloc)
 import Backend.Spill (spill)
 import Backend.Virtual (virtualify)
 import Control.Monad (foldM)
+import Data.Bifunctor (bimap)
 import Data.Bool (bool)
 import Data.ByteString.Builder (Builder)
 import Data.ByteString.Lazy.Char8 (ByteString)
@@ -49,6 +50,7 @@ data Stage a where
   Closure :: Stage C.Program
   Virtual :: Stage (A.Program Id Id)
   Spill :: Stage (A.Program Id Id)
+  Color :: Stage (A.Program (Id, A.XReg) (Id, A.FReg))
   RegAlloc :: Stage (A.Program A.XReg A.FReg)
 
 stageName :: Stage a -> String
@@ -66,6 +68,7 @@ stageName = \case
   Closure -> "closure"
   Virtual -> "virtual"
   Spill -> "spill"
+  Color -> "color"
   RegAlloc -> "regalloc"
 
 data Inspect :: Effect where
@@ -100,6 +103,7 @@ invariants = \case
   Closure -> cInvariants
   Virtual -> bInvariants
   Spill -> bInvariants
+  Color -> bInvariants
   RegAlloc -> bInvariants
   where
     kInvariants = [uniqueBinding, wellScoped]
@@ -112,7 +116,7 @@ postconditions = \case
   Assoc _ -> [assocNormal]
   Virtual -> liftToProgram <$> [ssaNormal, noSpillReload, consistentNextUse]
   Spill -> liftToProgram <$> [ssaNormal, noLiveIns, consistentNextUse]
-  RegAlloc -> liftToProgram <$> [noBlockParams, noReservedRegs]
+  RegAlloc -> liftToProgram <$> [callingConvention, noReservedRegs]
   _ -> []
 
 compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Bool -> Int -> ByteString -> Eff es Builder
@@ -123,8 +127,9 @@ compile enableLint limit input = runFresh do
   middle <- stage Optimized $ optimize knorm
   closure <- stage Closure . closureConvert $ middle
   virtual <- stage Virtual . virtualify $ closure
-  _ <- stage Spill (spill virtual)
-  regalloc <- stage RegAlloc . pure . regAlloc $ virtual
+  spilled <- stage Spill (spill virtual)
+  colored <- stage Color . pure . color $ spilled
+  regalloc <- stage RegAlloc . pure . bimap snd snd $ colored
   emit regalloc
   where
     stage :: (Show a, Inspect :> es, Error CompileError :> es) => Stage a -> Eff es a -> Eff es a

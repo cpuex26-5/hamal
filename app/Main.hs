@@ -45,6 +45,7 @@ dumpName s = maybe name (\i -> name <> "-" <> show i) (iteration s) <.> "txt"
       Closure -> Nothing
       Virtual -> Nothing
       Spill -> Nothing
+      Color -> Nothing
       RegAlloc -> Nothing
 
 runInspect :: (IOE :> es) => Options -> Eff (Inspect : es) a -> Eff es a
@@ -63,6 +64,7 @@ runInspect opts = interpret_ \(Inspect s x) ->
     Closure -> pCustom h x
     Virtual -> pCustom h x
     Spill -> pCustom h x
+    Color -> pCustom h x
     RegAlloc -> pCustom h x
 
 main :: IO ()

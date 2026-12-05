@@ -379,3 +379,9 @@ instance Bifoldable FunDef where
 
 instance Bitraversable FunDef where
   bitraverse f g (FunDef label ret entry blocks) = FunDef label ret entry <$> traverse (bitraverse f g) blocks
+
+deriving stock instance Functor (Program x)
+
+deriveBifoldable ''Program
+deriveBifunctor ''Program
+deriveBitraversable ''Program

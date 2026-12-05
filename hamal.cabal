@@ -49,16 +49,17 @@ library
   import: defaults
   -- cabal-gild: discover src
   exposed-modules:
+    -- Backend.Color
     Backend.Abi
     Backend.Asm
     Backend.Cfg
+    Backend.Color
     Backend.Emit
     Backend.Lint.Asm
     Backend.Lint.RegAlloc
     Backend.Lint.Spill
     Backend.Liveness
     Backend.ParallelMove
-    Backend.RegAlloc
     Backend.Spill
     Backend.Virtual
     Basic
