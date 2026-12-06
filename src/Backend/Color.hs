@@ -56,8 +56,8 @@ assign FunDef {blocks} = foldMap assignBlock blocks
 
 use :: (Ord r) => Occ -> Bank r -> Bank r
 use Occ {var, next} bank@Bank {col, busy} = case next of
-  At {} -> bank
-  LiveOut; Never -> let c = col M.! var in bank {busy = S.delete c busy}
+  At {}; LiveOut -> bank
+  Never -> let c = col M.! var in bank {busy = S.delete c busy}
 
 def :: (Ord r) => Occ -> Bank r -> Bank r
 def occ bank@Bank {abi, busy}
@@ -65,7 +65,9 @@ def occ bank@Bank {abi, busy}
   | otherwise = error "shortage of registers"
 
 defAt :: (Ord r) => Occ -> r -> Bank r -> Bank r
-defAt Occ {var} reg Bank {abi, col, busy} = Bank abi (M.insert var reg col) (S.insert reg busy)
+defAt Occ {var, next} reg Bank {abi, col, busy} = case next of
+  At {}; LiveOut -> Bank abi (M.insert var reg col) (S.insert reg busy)
+  Never -> Bank abi (M.insert var reg col) busy
 
 each :: (Bifoldable p) => (forall r. (Ord r) => Occ -> Bank r -> Bank r) -> p Occ Occ -> Banks -> Banks
 each f p banks = bifoldr (first . f) (second . f) banks p
