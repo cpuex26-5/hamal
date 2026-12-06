@@ -1,7 +1,7 @@
 module Backend.Lint.Asm (liftToProgram, ssaNormal, noEntryPreds, noCriticalEdges, matchingArity, noSpillReload, consistentNextUse) where
 
 import Backend.Asm (Block (..), FunDef (..), Inst (..), Program (..), Stmt (..), Terminator (..))
-import Backend.Cfg (defsOf, dominators, reversePostOrder, successors, upwardExposed)
+import Backend.Cfg (defsOf, dominators, predecessors, reversePostOrder, successors, upwardExposed)
 import Backend.Liveness (NextUse (..), Occ (..), annotateBlock, liveIns, liveOut)
 import Data.Bifoldable (biList)
 import Data.Map.Strict qualified as M
@@ -57,7 +57,7 @@ noCriticalEdges FunDef {blocks} =
   ]
   where
     brTargets = concat [[thn, els] | (_, Block {term = Br _ _ _ thn els}) <- M.toList blocks]
-    preds = M.fromListWith (<>) [(suc, [pre]) | (pre, block) <- M.toList blocks, suc <- successors block]
+    preds = predecessors blocks
 
 matchingArity :: Lint (FunDef x f)
 matchingArity FunDef {blocks} =

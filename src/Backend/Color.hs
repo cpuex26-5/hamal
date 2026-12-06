@@ -1,4 +1,4 @@
-module Backend.Color (color, colorFun) where
+module Backend.Color (color) where
 
 import Backend.Abi (Abi (..), fabi, xabi)
 import Backend.Asm (Block (..), Callee, FReg, FunDef (..), Inst (..), Operand (..), Program (..), Stmt (..), Terminator (..), XReg)
