@@ -1,4 +1,4 @@
-module Backend.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..), expect, unwrapOp) where
+module Backend.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..), expect, unwrapOp, operands) where
 
 import Basic (Rel)
 import Buildable (Buildable (..))
@@ -55,6 +55,9 @@ unwrapOp :: Operand c a a -> a
 unwrapOp = \case
   Gpr x -> x
   Fpr f -> f
+
+operands :: (Bifoldable bf) => bf x f -> ([x], [f])
+operands = bifoldMap (\x -> ([x], [])) (\f -> ([], [f]))
 
 newtype Slot
   = SpillSlot Id

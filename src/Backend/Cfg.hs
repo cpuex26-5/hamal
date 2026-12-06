@@ -7,7 +7,6 @@ import Data.List (mapAccumL)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Fixpoint (fixpoint)
-import Name (Id)
 
 successors :: Block c x f -> [BlockId]
 successors Block {term} = case term of
@@ -32,10 +31,10 @@ dominators entry blocks = fixpoint step top
           | bid == entry = S.singleton entry
           | otherwise = S.insert bid $ foldr1 S.intersection [doms M.! pre | pre <- preds M.! bid]
 
-defsOf :: Block c Id Id -> [Id]
+defsOf :: Block c v v -> [v]
 defsOf Block {xparams, fparams, body} = xparams <> fparams <> [unwrapOp op | Let (Just op) _ <- body]
 
-upwardExposed :: Block c Id Id -> S.Set Id
+upwardExposed :: (Ord v) => Block c v v -> S.Set v
 upwardExposed Block {xparams, fparams, body, term} = S.unions bodyUes <> (termUe S.\\ bodyDefs)
   where
     termUe = S.fromList (biList term)

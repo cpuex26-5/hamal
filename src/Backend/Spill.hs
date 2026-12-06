@@ -1,7 +1,6 @@
 module Backend.Spill (spill) where
 
-import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), Terminator (..), unwrapOp)
-import Data.Bifoldable (Bifoldable (bifoldMap))
+import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), Terminator (..), operands, unwrapOp)
 import Data.Bifunctor (bimap)
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as M
@@ -46,9 +45,6 @@ spillTerm = \case
     (reloads, subst) <- reload (toList callee <> xargs, fargs)
     pure (reloads, TailCall ((subst M.!) <$> callee) ((subst M.!) <$> xargs) ((subst M.!) <$> fargs))
   t@(RetUnit; Halt) -> pure ([], t)
-
-operands :: (Bifoldable bf) => bf x f -> ([x], [f])
-operands = bifoldMap (\x -> ([x], [])) (\f -> ([], [f]))
 
 reload :: (Fresh :> es) => ([Id], [Id]) -> Eff es ([Stmt Id Id], M.Map Id Id)
 reload (xargs, fargs) = do

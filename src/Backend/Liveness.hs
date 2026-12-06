@@ -25,12 +25,12 @@ data Occ = Occ {var :: Id, next :: NextUse}
 instance Pretty Occ where
   pretty Occ {var, next} = pretty var <> ":" <> pretty next
 
-liveIns :: M.Map BlockId (Block c Id Id) -> M.Map BlockId (S.Set Id)
+liveIns :: (Ord v) => M.Map BlockId (Block c v v) -> M.Map BlockId (S.Set v)
 liveIns blocks = fixpoint step (S.empty <$ blocks)
   where
     step ins = M.map (\block -> upwardExposed block <> (liveOut ins block S.\\ S.fromList (defsOf block))) blocks
 
-liveOut :: M.Map BlockId (S.Set Id) -> Block c x f -> S.Set Id
+liveOut :: (Ord v) => M.Map BlockId (S.Set v) -> Block c x f -> S.Set v
 liveOut lins block = foldMap (lins M.!) (successors block)
 
 annotateBlock :: S.Set Id -> Block c Id Id -> Block c Occ Occ
