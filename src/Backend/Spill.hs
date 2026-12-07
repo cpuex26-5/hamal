@@ -26,7 +26,7 @@ spillFun fb = case annotate fb of
   where
     reloadedVars Block {body} = S.fromList [s | Let _ (Reload (SpillSlot s)) <- body]
 
-type Workset = M.Map Id Int
+type Workset = M.Map Id NextUse
 
 type CurrentDef = M.Map Id Id
 
@@ -78,7 +78,7 @@ renameAll p = gets \cur -> bimap (current cur) (current cur) p
 
 displace :: Int -> [Occ] -> Workset -> Workset
 displace k occs ws =
-  M.fromList [(var, i) | Occ {var, next = At i} <- occs]
+  M.fromList [(var, next) | Occ {var, next = next@(At {}; LiveOut)} <- occs]
     <> limit (k - S.size vars) (M.withoutKeys ws vars)
   where
     vars = S.fromList ((.var) <$> occs)
