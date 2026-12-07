@@ -148,7 +148,7 @@ vExp c k = \case
     let body' = local (M.insert binder.name (SomeClass c')) (vExp c k body)
     vExp c' (Bind (operand c' binder.name) body') rhs
   C.LetTuple binders rhs body -> do
-    traverse_ (loadField rhs) (zip binders [0, 4 ..])
+    traverse_ (loadField rhs) [field | field@(Binder {name}, _) <- zip binders [0, 4 ..], name `elem` freeVars body]
     local (M.union (M.fromList [(b.name, classOf b.ty) | b <- binders])) (vExp c k body)
   C.LetCls binder Closure {entry, actualFv} body -> do
     code <- fresh "code"
