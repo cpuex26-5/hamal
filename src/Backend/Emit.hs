@@ -5,6 +5,7 @@ import Backend.Cfg (reversePostOrder)
 import Basic (Rel (..))
 import Buildable (Buildable (build))
 import Control.Monad (unless)
+import Data.Bool (bool)
 import Data.ByteString.Builder qualified as BB
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (for_, traverse_)
@@ -12,7 +13,7 @@ import Data.List (intersperse)
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
 import Effectful (Eff, (:>))
-import Effectful.Reader.Static (Reader, asks, runReader)
+import Effectful.Reader.Static (Reader, ask, asks, runReader)
 import Effectful.Writer.Static.Local (Writer, execWriter, tell)
 import Name (Id, Label (..))
 
@@ -22,14 +23,75 @@ blockLabel (BlockId bid) = Local bid
 data Frame = Frame
   { size :: Int
   , offsets :: M.Map Id Int
+  , isLeaf :: Bool
   }
   deriving stock (Show)
 
 regHp :: XReg
 regHp = Gp
 
+emit :: Program XReg FReg -> Eff es BB.Builder
+emit (Program heapBase fundefs main) = execWriter do
+  tell @BB.Builder ".section\t.text\n"
+  tell @BB.Builder ".global\thamal_start\n"
+  emitI "li" [build Sp, BB.intDec 0x0800_0000]
+  emitI "li" [build regHp, BB.intDec heapBase]
+  emitFun main
+  mapM_ emitFun fundefs
+  -- runtime(hamal_fill)
+  emitL $ Global "hamal_fill" -- a0 = addr, a1 = n, a2 = bits
+  emitI "slli" [build A1, build A1, BB.intDec 2]
+  emitI "add" [build A1, build A1, build A0]
+  emitI "bge" [build A0, build A1, "hamal_fill.end"]
+  emitL $ Global "hamal_fill.loop"
+  emitI "sw" [build A2, memFormat 0 A0]
+  emitI "addi" [build A0, build A0, BB.intDec 4]
+  emitI "blt" [build A0, build A1, "hamal_fill.loop"]
+  emitL $ Global "hamal_fill.end"
+  emitI "ret" []
+
+emitFun :: (Writer BB.Builder :> es) => FunDef XReg FReg -> Eff es ()
+emitFun FunDef {label, entry, blocks} = do
+  let frame = frameOf blocks
+      rpo = reversePostOrder entry blocks
+
+  emitL label
+  emitI "addi" [build Sp, build Sp, "-" <> BB.intDec frame.size]
+  unless frame.isLeaf $ emitI "sw" [build Ra, memFormat (frame.size - 4) Sp]
+  runReader frame $ traverse_ (uncurry emitBlock) [(bid, blocks M.! bid) | bid <- rpo]
+
+emitBlock :: (Writer BB.Builder :> es, Reader Frame :> es) => BlockId -> Block c XReg FReg -> Eff es ()
+emitBlock bid Block {body, term} = do
+  emitL (blockLabel bid)
+  traverse_ emitStmt body
+  emitTerm term
+
+emitStmt :: (Writer BB.Builder :> es, Reader Frame :> es) => Stmt XReg FReg -> Eff es ()
+emitStmt (Let dst inst) = emitInst dst inst
+
+emitTerm :: (Writer BB.Builder :> es, Reader Frame :> es) => Terminator r XReg FReg -> Eff es ()
+emitTerm = \case
+  Jump j _ _ -> emitI "j" [build (blockLabel j)]
+  Br rel lhs rhs thn _ -> emitI b [build lhs, build rhs, build (blockLabel thn)]
+    where
+      b = case rel of
+        Eq -> "beq"
+        Neq -> "bne"
+        Lt -> "blt"
+        Le -> "ble"
+        Gt -> "bgt"
+        Ge -> "bge"
+  (Ret {}; RetUnit) -> do
+    frame <- ask @Frame
+    unless frame.isLeaf $ emitI "lw" [build Ra, memFormat (frame.size - 4) Sp]
+    emitI "addi" [build Sp, build Sp, BB.intDec frame.size]
+    emitI "ret" []
+  TailCall (Direct label) _ _ -> emitI "call" [build label]
+  TailCall (Indirect code) _ _ -> emitI "jalr" [build code]
+  Halt -> emitI "ebreak" []
+
 frameOf :: M.Map BlockId (Block c XReg FReg) -> Frame
-frameOf blocks = Frame (length slots * 4 + 4) offsets
+frameOf blocks = Frame (length slots * 4 + bool 4 0 isLeaf) offsets isLeaf
   where
     slots =
       nubOrd
@@ -38,6 +100,7 @@ frameOf blocks = Frame (length slots * 4 + 4) offsets
         , Let _ (Spill (SpillSlot slot) _) <- body
         ]
     offsets = M.fromList (slots `zip` [0, 4 ..])
+    isLeaf = null $ [() | (_, Block {body}) <- M.toList blocks, Let _ (Call {}) <- body] <> [() | (_, Block {term = TailCall {}}) <- M.toList blocks]
 
 emitI :: (Writer BB.Builder :> es) => BB.Builder -> [BB.Builder] -> Eff es ()
 emitI op args = tell $ "\t" <> op <> "\t" <> mconcat (intersperse ", " args) <> "\n"
@@ -105,62 +168,3 @@ emitInst rdM = \case
     case reg of
       Gpr rd -> emitI "lw" [build rd, memFormat offset Sp]
       Fpr fd -> emitI "flw" [build fd, memFormat offset Sp]
-
-emitStmt :: (Writer BB.Builder :> es, Reader Frame :> es) => Stmt XReg FReg -> Eff es ()
-emitStmt (Let dst inst) = emitInst dst inst
-
-emitTerm :: (Writer BB.Builder :> es, Reader Frame :> es) => Terminator r XReg FReg -> Eff es ()
-emitTerm = \case
-  Jump j _ _ -> emitI "j" [build (blockLabel j)]
-  Br rel lhs rhs thn _ -> emitI b [build lhs, build rhs, build (blockLabel thn)]
-    where
-      b = case rel of
-        Eq -> "beq"
-        Neq -> "bne"
-        Lt -> "blt"
-        Le -> "ble"
-        Gt -> "bgt"
-        Ge -> "bge"
-  (Ret {}; RetUnit) -> do
-    size <- asks @Frame (.size)
-    emitI "lw" [build Ra, memFormat (size - 4) Sp]
-    emitI "addi" [build Sp, build Sp, BB.intDec size]
-    emitI "ret" []
-  TailCall (Direct label) _ _ -> emitI "call" [build label]
-  TailCall (Indirect code) _ _ -> emitI "jalr" [build code]
-  Halt -> emitI "ebreak" []
-
-emitBlock :: (Writer BB.Builder :> es, Reader Frame :> es) => BlockId -> Block c XReg FReg -> Eff es ()
-emitBlock bid Block {body, term} = do
-  emitL (blockLabel bid)
-  traverse_ emitStmt body
-  emitTerm term
-
-emitFun :: (Writer BB.Builder :> es) => FunDef XReg FReg -> Eff es ()
-emitFun FunDef {label, entry, blocks} = do
-  let frame = frameOf blocks
-      rpo = reversePostOrder entry blocks
-  emitL label
-  emitI "addi" [build Sp, build Sp, "-" <> BB.intDec frame.size]
-  emitI "sw" [build Ra, memFormat (frame.size - 4) Sp]
-  runReader frame $ traverse_ (uncurry emitBlock) [(bid, blocks M.! bid) | bid <- rpo]
-
-emit :: Program XReg FReg -> Eff es BB.Builder
-emit (Program heapBase fundefs main) = execWriter do
-  tell @BB.Builder ".section\t.text\n"
-  tell @BB.Builder ".global\thamal_start\n"
-  emitI "li" [build Sp, BB.intDec 0x0800_0000]
-  emitI "li" [build regHp, BB.intDec heapBase]
-  emitFun main
-  mapM_ emitFun fundefs
-  -- runtime(hamal_fill)
-  emitL $ Global "hamal_fill" -- a0 = addr, a1 = n, a2 = bits
-  emitI "slli" [build A1, build A1, BB.intDec 2]
-  emitI "add" [build A1, build A1, build A0]
-  emitI "bge" [build A0, build A1, "hamal_fill.end"]
-  emitL $ Global "hamal_fill.loop"
-  emitI "sw" [build A2, memFormat 0 A0]
-  emitI "addi" [build A0, build A0, BB.intDec 4]
-  emitI "blt" [build A0, build A1, "hamal_fill.loop"]
-  emitL $ Global "hamal_fill.end"
-  emitI "ret" []
