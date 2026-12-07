@@ -56,7 +56,7 @@ emitFun FunDef {label, entry, blocks} = do
       rpo = reversePostOrder entry blocks
 
   emitL label
-  emitI "addi" [build Sp, build Sp, "-" <> BB.intDec frame.size]
+  unless (frame.size == 0) $ emitI "addi" [build Sp, build Sp, "-" <> BB.intDec frame.size]
   unless frame.isLeaf $ emitI "sw" [build Ra, memFormat (frame.size - 4) Sp]
   runReader frame $ traverse_ (uncurry emitBlock) [(bid, blocks M.! bid) | bid <- rpo]
 
@@ -84,7 +84,7 @@ emitTerm = \case
   (Ret {}; RetUnit) -> do
     frame <- ask @Frame
     unless frame.isLeaf $ emitI "lw" [build Ra, memFormat (frame.size - 4) Sp]
-    emitI "addi" [build Sp, build Sp, BB.intDec frame.size]
+    unless (frame.size == 0) $ emitI "addi" [build Sp, build Sp, BB.intDec frame.size]
     emitI "ret" []
   TailCall (Direct label) _ _ -> emitI "call" [build label]
   TailCall (Indirect code) _ _ -> emitI "jalr" [build code]
