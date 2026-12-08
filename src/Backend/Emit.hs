@@ -32,22 +32,20 @@ regHp = Gp
 
 emit :: Program XReg FReg -> Eff es BB.Builder
 emit (Program heapBase fundefs main) = execWriter do
-  tell @BB.Builder ".section\t.text\n"
-  tell @BB.Builder ".global\thamal_start\n"
   emitI "li" [build Sp, BB.intDec 0x0800_0000]
   emitI "li" [build regHp, BB.intDec heapBase]
   emitFun main
   mapM_ emitFun fundefs
-  -- runtime(hamal_fill)
+
   emitL $ Global "hamal_fill" -- a0 = addr, a1 = n, a2 = bits
   emitI "slli" [build A1, build A1, BB.intDec 2]
   emitI "add" [build A1, build A1, build A0]
-  emitI "bge" [build A0, build A1, "hamal_fill.end"]
-  emitL $ Global "hamal_fill.loop"
+  emitI "bge" [build A0, build A1, "hamal_fill_end"]
+  emitL $ Global "hamal_fill_loop"
   emitI "sw" [build A2, memFormat 0 A0]
   emitI "addi" [build A0, build A0, BB.intDec 4]
-  emitI "blt" [build A0, build A1, "hamal_fill.loop"]
-  emitL $ Global "hamal_fill.end"
+  emitI "blt" [build A0, build A1, "hamal_fill_loop"]
+  emitL $ Global "hamal_fill_end"
   emitI "ret" []
 
 emitFun :: (Writer BB.Builder :> es) => FunDef XReg FReg -> Eff es ()
@@ -89,7 +87,7 @@ emitTerm = \case
     unless (frame.size == 0) $ emitI "addi" [build Sp, build Sp, BB.intDec frame.size]
     emitI "ret" []
   TailCall (Direct label) _ _ -> emitI "call" [build label]
-  TailCall (Indirect code) _ _ -> emitI "jalr" [build code]
+  TailCall (Indirect code) _ _ -> emitI "jalr" [build Ra, memFormat 0 code]
   Halt -> emitI "ebreak" []
 
 frameOf :: M.Map BlockId (Block c XReg FReg) -> Frame
@@ -136,7 +134,7 @@ emitInst rdM = \case
     Gpr x -> emitI "sw" [build x, memFormat offset addr]
     Fpr f -> emitI "fsw" [build f, memFormat offset addr]
   Call (Direct label) _ _ -> emitI "call" [build label]
-  Call (Indirect code) _ _ -> emitI "jalr" [build code]
+  Call (Indirect code) _ _ -> emitI "jalr" [build Ra, memFormat 0 code]
   FNeg rs -> for_ rdM \rd -> emitI "fneg.s" [build rd, build rs]
   FAdd lhs rhs -> for_ rdM \rd -> emitI "fadd.s" [build rd, build lhs, build rhs]
   FSub lhs rhs -> for_ rdM \rd -> emitI "fsub.s" [build rd, build lhs, build rhs]

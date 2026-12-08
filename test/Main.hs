@@ -16,6 +16,8 @@ import Test.Tasty.Options (IsOption (..), OptionDescription (..), flagCLParser, 
 
 newtype Heavy = Heavy Bool
 
+newtype Sim = Sim FilePath
+
 instance IsOption Heavy where
   defaultValue = Heavy False
   parseValue = fmap Heavy . safeReadBool
@@ -23,37 +25,39 @@ instance IsOption Heavy where
   optionHelp = pure "Also run heavy tests (minrt128)"
   optionCLParser = flagCLParser Nothing (Heavy True)
 
+instance IsOption Sim where
+  defaultValue = Sim "../simulator/sim"
+  parseValue = Just . Sim
+  optionName = pure "sim"
+  optionHelp = pure "path of the simulator"
+
 main :: IO ()
 main = do
   runs <- findByExtension [".ml"] "test/run"
-  defaultMainWithIngredients (includingOptions [Option (Proxy @Heavy)] : defaultIngredients) $ askOption \(Heavy heavy) ->
+  defaultMainWithIngredients (includingOptions [Option (Proxy @Heavy), Option (Proxy @Sim)] : defaultIngredients) $ askOption \(Heavy heavy) -> askOption \(Sim sim) ->
     testGroup
       "hamal"
-      $ [ testGroup "run" [goldenVsString (takeBaseName ml) (ml -<.> "out") ((.uart) <$> (execute [ml] =<< inputOf ml)) | ml <- runs]
-        , minrt 8
+      $ [ testGroup "run" [goldenVsString (takeBaseName ml) (ml -<.> "out") ((.uart) <$> (execute sim [ml] =<< inputOf ml)) | ml <- runs]
+        , minrt sim 8
         ]
-        <> [minrt 128 | heavy]
+        <> [minrt sim 128 | heavy]
   where
     inputOf ml = listToMaybe <$> filterM doesFileExist [ml -<.> "in", ml -<.> "sld"]
 
-minrt :: Int -> TestTree
-minrt n =
-  withResource (execute ["test/minrt/minrt.ml", "test/minrt/minrt" <> show n <> ".ml"] (Just "test/minrt/contest.sld")) (const (pure ())) \getRun ->
+minrt :: FilePath -> Int -> TestTree
+minrt sim n =
+  withResource (execute sim ["test/minrt/minrt.ml", "test/minrt/minrt" <> show n <> ".ml"] (Just "test/minrt/contest.sld")) (const (pure ())) \getRun ->
     testGroup ("minrt" <> show n) [goldenVsString "ppm" ("test/minrt/minrt" <> show n <> ".ppm") ((.uart) <$> getRun)]
 
 newtype Run = Run {uart :: BL.ByteString}
 
-execute :: [FilePath] -> Maybe FilePath -> IO Run
-execute mls input = withSystemTempDirectory "hamal" \dir -> do
+execute :: FilePath -> [FilePath] -> Maybe FilePath -> IO Run
+execute sim mls input = withSystemTempDirectory "hamal" \dir -> do
   let file ext = dir </> "prog" <> ext
   src <- BL.intercalate "\n" <$> traverse BL.readFile ("runtime/prelude.ml" : mls)
   BL.writeFile (file ".s") =<< invoke "hamal" ["--lint"] src
-  -- TODO: original asm
-  _ <- invoke "riscv64-unknown-elf-as" ["-march=rv32if", "-mabi=ilp32", file ".s", "-o", file ".o"] ""
-  _ <- invoke "riscv64-unknown-elf-ld" ["-m", "elf32lriscv", "-Ttext=0", "-e", "0", file ".o", "-o", file ".elf"] ""
-  _ <- invoke "riscv64-unknown-elf-objcopy" ["-O", "binary", file ".elf", file ".bin"] ""
-  -- TODO: submodule
-  uart <- invoke "../simulator/sim" (foldMap (\i -> ["-i", i]) input <> [file ".bin"]) ""
+  _ <- invoke "isa" ["asm", file ".s"] ""
+  uart <- invoke sim (foldMap (\i -> ["-i", i]) input <> [file ".bin"]) ""
   pure Run {uart}
 
 invoke :: FilePath -> [String] -> BL.ByteString -> IO BL.ByteString
