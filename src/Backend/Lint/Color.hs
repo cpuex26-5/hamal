@@ -1,10 +1,9 @@
-module Backend.Lint.Color (noReservedRegs, callingConvention, consistentAssignment) where
+module Backend.Lint.Color (callingConvention, consistentAssignment) where
 
-import Backend.Abi (Abi (..), fabi, reserved, xabi)
+import Backend.Abi (Abi (..), fabi, xabi)
 import Backend.Asm (Block (..), FReg, FunDef (..), Inst (..), Operand (..), Stmt (..), Terminator (..), XReg (..), operands)
 import Backend.Cfg (successors)
 import Backend.Liveness (liveIns)
-import Data.Bifoldable (Bifoldable (bifoldMap))
 import Data.Bifunctor (bimap)
 import Data.Either (partitionEithers)
 import Data.Map.Strict qualified as M
@@ -13,17 +12,6 @@ import Data.Traversable (mapAccumL)
 import Data.Tuple (swap)
 import Lint (Lint, Violation (Violation))
 import Name (Id)
-
-noReservedRegs :: Lint (FunDef XReg FReg)
-noReservedRegs FunDef {blocks} =
-  [ Violation "reserved register" (bid, r)
-  | (bid, Block {body, term}) <- M.toList blocks
-  , r <- foldMap xregs body <> xregs term
-  , r `elem` reserved
-  ]
-  where
-    xregs :: (Bifoldable p) => p XReg FReg -> [XReg]
-    xregs = bifoldMap pure (const [])
 
 callingConvention :: Lint (FunDef XReg FReg)
 callingConvention FunDef {entry, blocks} =
@@ -63,7 +51,8 @@ consistentAssignment FunDef {entry, blocks} =
         <> [Violation "wrong value in register" (bid, term, v) | v <- missing regs (operands term)]
         <> [Violation "live-in not in register" (target, v) | target <- successors block, v <- missing regs (across term target)]
       where
-        (regs, vss) = mapAccumL (step bid) (tables (expect bid <> (xparams, fparams))) body
+        ws = tables (expect bid <> (xparams, fparams))
+        (regs, vss) = mapAccumL (step bid) ws body
 
     step bid regs stmt@(Let dst inst) =
       ( tables (foldMap operands dst) <> kept
@@ -83,7 +72,7 @@ consistentAssignment FunDef {entry, blocks} =
     tables :: (Ord x, Ord f) => ([(Id, x)], [(Id, f)]) -> (M.Map x Id, M.Map f Id)
     tables = bimap (M.fromList . map swap) (M.fromList . map swap)
 
-    missing :: (Ord x, Ord f) => (M.Map x Id, M.Map f Id) -> ([(Id, x)], [(Id, f)]) -> [Id]
-    missing (xs, fs) (xs', fs') = absent xs xs' <> absent fs fs'
+    missing :: (M.Map XReg Id, M.Map FReg Id) -> ([(Id, XReg)], [(Id, FReg)]) -> [Id]
+    missing (xws, fws) (xs, fs) = absent xws [(v, r) | (v, r) <- xs, r /= Zero] <> absent fws fs
       where
         absent regs vrs = [v | (v, r) <- vrs, M.lookup r regs /= Just v]

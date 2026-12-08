@@ -1,7 +1,7 @@
 module Backend.Color (color) where
 
 import Backend.Abi (Abi (..), fabi, xabi)
-import Backend.Asm (Block (..), Callee, FReg, FunDef (..), Inst (..), Operand (..), Program (..), Stmt (..), Terminator (..), XReg)
+import Backend.Asm (Block (..), Callee, FReg, FunDef (..), Inst (..), Operand (..), Program (..), Stmt (..), Terminator (..), XReg (..))
 import Backend.Liveness (NextUse (..), Occ (..), annotate)
 import Backend.ParallelMove (sequentialize)
 import Data.Bifoldable (Bifoldable, bifoldr)
@@ -44,15 +44,17 @@ assign FunDef {blocks} = foldMap assignBlock blocks
 
         (xbank, fbank) = foldl' assignStmt banks body
 
-    assignStmt banks (Let dst inst) = defed (used banks)
-      where
-        used = each use inst
-        defed = maybe id (each define) dst
+    assignStmt banks@(xbank, fbank) = \case
+      Let (Just (Gpr occ)) (Li 0) -> (defAt occ Zero xbank, fbank)
+      Let dst inst -> defed (used banks)
+        where
+          used = each use inst
+          defed = maybe id (each define) dst
 
-        define :: (Ord r) => Occ -> Bank r -> Bank r
-        define occ bank = case inst of
-          Call {} -> defAt occ bank.abi.ret bank
-          _ -> def occ bank
+          define :: (Ord r) => Occ -> Bank r -> Bank r
+          define occ bank = case inst of
+            Call {} -> defAt occ bank.abi.ret bank
+            _ -> def occ bank
 
 use :: (Ord r) => Occ -> Bank r -> Bank r
 use Occ {var, next} bank@Bank {col, busy} = case next of

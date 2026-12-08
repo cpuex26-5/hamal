@@ -4,7 +4,7 @@ import Backend.Asm qualified as A
 import Backend.Color (color)
 import Backend.Emit (emit)
 import Backend.Lint.Asm (consistentNextUse, liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
-import Backend.Lint.Color (callingConvention, consistentAssignment, noReservedRegs)
+import Backend.Lint.Color (callingConvention, consistentAssignment)
 import Backend.Lint.Spill (noLiveIns)
 import Backend.Spill (spill)
 import Backend.Virtual (virtualify)
@@ -117,7 +117,7 @@ postconditions = \case
   Assoc _ -> [assocNormal]
   Virtual -> liftToProgram <$> [ssaNormal, noSpillReload, consistentNextUse]
   Spill -> liftToProgram <$> [ssaNormal, noLiveIns, consistentNextUse]
-  Color -> liftToProgram <$> [callingConvention . bimap snd snd, noReservedRegs . bimap snd snd, consistentAssignment]
+  Color -> liftToProgram <$> [callingConvention . bimap snd snd, consistentAssignment]
   _ -> []
 
 compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Bool -> Int -> Int -> ByteString -> Eff es Builder

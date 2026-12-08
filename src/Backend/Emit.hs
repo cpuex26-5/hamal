@@ -67,7 +67,9 @@ emitBlock bid Block {body, term} = do
   emitTerm term
 
 emitStmt :: (Writer BB.Builder :> es, Reader Frame :> es) => Stmt XReg FReg -> Eff es ()
-emitStmt (Let dst inst) = emitInst dst inst
+emitStmt = \case
+  Let (Just (Gpr Zero)) _ -> pure ()
+  Let dst inst -> emitInst dst inst
 
 emitTerm :: (Writer BB.Builder :> es, Reader Frame :> es) => Terminator r XReg FReg -> Eff es ()
 emitTerm = \case
