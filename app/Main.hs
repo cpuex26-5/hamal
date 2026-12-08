@@ -36,6 +36,7 @@ dumpName s = maybe name (\i -> name <> "-" <> show i) (iteration s) <.> "txt"
       Typed -> Nothing
       KNormal -> Nothing
       TupleFlatten i -> Just i
+      Inline i -> Just i
       Beta i -> Just i
       Assoc i -> Just i
       ConstRemat i -> Just i
@@ -54,6 +55,7 @@ runInspect opts = interpret_ \(Inspect s x) ->
     Typed -> pSimple h x
     KNormal -> pCustom h x
     TupleFlatten {} -> pCustom h x
+    Inline {} -> pCustom h x
     Beta {} -> pCustom h x
     Assoc {} -> pCustom h x
     ConstRemat {} -> pCustom h x
@@ -70,7 +72,7 @@ main = do
   opts <- execParser $ info (optionsP <**> helper) (fullDesc <> progDesc "Hamal: A MinCaml compiler written in Haskell.")
   when opts.dump $ removePathForcibly dumpDir *> createDirectoryIfMissing True dumpDir
   input <- BS.getContents
-  m <- runEff . runErrorNoCallStack @CompileError . runInspect opts . runLog opts.verbose . compile opts.lint opts.iter $ input
+  m <- runEff . runErrorNoCallStack @CompileError . runInspect opts . runLog opts.verbose . compile opts.lint opts.iter opts.inline $ input
   case m of
     Left err -> pCustom stderr err >> exitFailure
     Right bb -> when opts.dump (withFile (dumpDir </> "emit.s") WriteMode (`hPutBuilder` bb)) *> hPutBuilder stdout bb

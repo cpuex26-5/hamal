@@ -32,6 +32,7 @@ import Middleend.Opt.Assoc (assocLet)
 import Middleend.Opt.Beta (betaConvert)
 import Middleend.Opt.ConstFold (constFold)
 import Middleend.Opt.Elim (elimDeadCode)
+import Middleend.Opt.Inline (inlining)
 import Middleend.Opt.Rematerialize (constRemat)
 import Name (Fresh, Id, runFresh)
 import Prettyprinter (Pretty (..), line, viaShow, vsep, (<+>))
@@ -41,6 +42,7 @@ data Stage a where
   Typed :: Stage Typed
   KNormal :: Stage K.Exp
   TupleFlatten :: Int -> Stage K.Exp
+  Inline :: Int -> Stage K.Exp
   Beta :: Int -> Stage K.Exp
   Assoc :: Int -> Stage K.Exp
   ConstRemat :: Int -> Stage K.Exp
@@ -58,6 +60,7 @@ stageName = \case
   Typed -> "typed"
   KNormal -> "knormal"
   TupleFlatten {} -> "flatten"
+  Inline {} -> "inline"
   Beta {} -> "beta"
   Assoc {} -> "assoc"
   ConstRemat {} -> "constremat"
@@ -92,6 +95,7 @@ invariants = \case
   Typed -> []
   KNormal -> kInvariants
   TupleFlatten _ -> kInvariants
+  Inline _ -> kInvariants
   Beta _ -> kInvariants
   Assoc _ -> kInvariants
   ConstRemat _ -> kInvariants
@@ -116,8 +120,8 @@ postconditions = \case
   Color -> liftToProgram <$> [callingConvention . bimap snd snd, noReservedRegs . bimap snd snd, consistentAssignment]
   _ -> []
 
-compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Bool -> Int -> ByteString -> Eff es Builder
-compile enableLint limit input = runFresh do
+compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Bool -> Int -> Int -> ByteString -> Eff es Builder
+compile enableLint iterLimit inlineLimit input = runFresh do
   syntax <- stage Parsed . either (throwError . ParseError) pure $ runAlex input parse
   typed <- stage Typed . runErrorNoCallStackWith (throwError . TypeError) $ typing syntax
   knorm <- stage KNormal . kNormal $ typed
@@ -140,14 +144,15 @@ compile enableLint limit input = runFresh do
     optimize = go 1
       where
         go iter knorm
-          | iter > limit = pure knorm
+          | iter > iterLimit = pure knorm
           | otherwise = do
               logMsg $ "iteration #" <> show iter
               next <- foldM (\e (stg, pass) -> stage (stg iter) $ pass e) knorm passes
               if knorm == next then pure next else go (iter + 1) next
         passes =
           [ -- (STupleFlatten, fmap flattenLetTuple . flattenArgs)
-            (Beta, betaConvert)
+            (Inline, inlining inlineLimit)
+          , (Beta, betaConvert)
           , (Assoc, pure . assocLet)
           , (ConstRemat, constRemat)
           , (ConstFold, constFold)
