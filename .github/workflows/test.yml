@@ -38,5 +38,5 @@ jobs:
         with:
           repository: cpuex26-5/simulator
           path: simulator
-      - run: make -C simulator sim
+      - run: make -C simulator CXX=clang++ sim
       - run: cabal update && cabal test --test-show-details=direct --test-options="--heavy --sim=simulator/sim"
