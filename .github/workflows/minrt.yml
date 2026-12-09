@@ -6,7 +6,7 @@ on:
 
 concurrency:
   group: minrt
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -47,5 +47,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload nightly out/* --clobber
-          gh release edit nightly --notes "built from ${GITHUB_SHA} with isa ${ISA_VERSION}"
+          gh release delete nightly --cleanup-tag --yes || true
+          gh release create nightly out/* --prerelease --target "$GITHUB_SHA" \
+            --title nightly --notes "built from ${GITHUB_SHA} with isa ${ISA_VERSION}"
