@@ -11,6 +11,9 @@ concurrency:
 permissions:
   contents: write
 
+env:
+  ISA_VERSION: v0.1.0
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,13 +30,22 @@ jobs:
           key: ${{ runner.os }}-ghc-9.14.1-${{ hashFiles('cabal.project.freeze') }}
           restore-keys: ${{ runner.os }}-ghc-9.14.1-
       - run: cabal update && cabal build exe:hamal
+      - uses: actions/cache@v6
+        id: isa-cache
+        with:
+          path: ~/.cargo/bin/isa
+          key: ${{ runner.os }}-isa-${{ env.ISA_VERSION }}
+      - if: steps.isa-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked --git https://github.com/cpuex26-5/isa --tag "$ISA_VERSION"
       - name: Compile minrt
         run: |
+          mkdir out
           cat runtime/prelude.ml test/minrt/minrt.ml test/minrt/minrt128.ml \
-            | "$(cabal list-bin exe:hamal)" > minrt.s
+            | "$(cabal list-bin exe:hamal)" > out/minrt128.s
+          isa asm out/minrt128.s
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload nightly minrt.s --clobber
-          gh release edit nightly --notes "built from ${GITHUB_SHA}"
+          gh release upload nightly out/* --clobber
+          gh release edit nightly --notes "built from ${GITHUB_SHA} with isa ${ISA_VERSION}"
