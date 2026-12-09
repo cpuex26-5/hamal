@@ -1,0 +1,42 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ISA_VERSION: v0.1.0
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: haskell-actions/setup@v2
+        id: setup
+        with:
+          ghc-version: "9.14.1"
+          cabal-version: latest
+      - uses: actions/cache@v6
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: ${{ runner.os }}-ghc-9.14.1-${{ hashFiles('cabal.project.freeze') }}
+          restore-keys: ${{ runner.os }}-ghc-9.14.1-
+      - uses: actions/cache@v6
+        id: isa-cache
+        with:
+          path: ~/.cargo/bin/isa
+          key: ${{ runner.os }}-isa-${{ env.ISA_VERSION }}
+      - if: steps.isa-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked --git https://github.com/cpuex26-5/isa --tag "$ISA_VERSION"
+      - uses: actions/checkout@v7
+        with:
+          repository: cpuex26-5/simulator
+          path: simulator
+      - run: make -C simulator sim
+      - run: cabal update && cabal test --test-show-details=direct --test-options="--heavy --sim=simulator/sim"
