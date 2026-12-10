@@ -1,0 +1,7 @@
+[submodule "external/simulator"]
+	path = external/simulator
+	url = https://github.com/cpuex26-5/simulator
+	branch = main
+[submodule "external/isa"]
+	path = external/isa
+	url = https://github.com/cpuex26-5/isa
