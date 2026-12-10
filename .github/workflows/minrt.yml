@@ -11,14 +11,12 @@ concurrency:
 permissions:
   contents: write
 
-env:
-  ISA_VERSION: v0.1.0
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - run: git submodule update --init --depth=1 external/isa
       - uses: haskell-actions/setup@v2
         id: setup
         with:
@@ -30,22 +28,29 @@ jobs:
           key: ${{ runner.os }}-ghc-9.14.1-${{ hashFiles('cabal.project.freeze') }}
           restore-keys: ${{ runner.os }}-ghc-9.14.1-
       - run: cabal update && cabal build exe:hamal
+      - name: Resolve isa version
+        id: isa
+        run: |
+          git -C external/isa fetch --depth=1 origin 'refs/tags/*:refs/tags/*'
+          echo "sha=$(git rev-parse HEAD:external/isa)" >> "$GITHUB_OUTPUT"
+          echo "version=$(git -C external/isa describe --tags --always)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
         id: isa-cache
         with:
-          path: ~/.cargo/bin/isa
-          key: ${{ runner.os }}-isa-${{ env.ISA_VERSION }}
+          path: external/isa/target/release/isa
+          key: ${{ runner.os }}-isa-${{ steps.isa.outputs.sha }}
       - if: steps.isa-cache.outputs.cache-hit != 'true'
-        run: cargo install --locked --git https://github.com/cpuex26-5/isa --tag "$ISA_VERSION"
+        run: cargo build --release --locked --manifest-path external/isa/Cargo.toml
       - name: Compile minrt
         run: |
           mkdir out
           cat runtime/prelude.ml test/minrt/minrt.ml test/minrt/minrt128.ml \
             | "$(cabal list-bin exe:hamal)" > out/minrt128.s
-          isa asm out/minrt128.s
+          external/isa/target/release/isa asm out/minrt128.s
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          ISA_VERSION: ${{ steps.isa.outputs.version }}
         run: |
           gh release delete nightly --cleanup-tag --yes || true
           gh release create nightly out/* --prerelease --target "$GITHUB_SHA" \

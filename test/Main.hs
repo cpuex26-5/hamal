@@ -16,6 +16,8 @@ import Test.Tasty.Options (IsOption (..), OptionDescription (..), flagCLParser, 
 
 newtype Heavy = Heavy Bool
 
+newtype Isa = Isa FilePath
+
 newtype Sim = Sim FilePath
 
 instance IsOption Heavy where
@@ -25,8 +27,14 @@ instance IsOption Heavy where
   optionHelp = pure "Also run heavy tests (minrt128)"
   optionCLParser = flagCLParser Nothing (Heavy True)
 
+instance IsOption Isa where
+  defaultValue = Isa "external/isa/target/release/isa"
+  parseValue = Just . Isa
+  optionName = pure "isa"
+  optionHelp = pure "path of the isa CLI"
+
 instance IsOption Sim where
-  defaultValue = Sim "../simulator/sim"
+  defaultValue = Sim "external/simulator/sim"
   parseValue = Just . Sim
   optionName = pure "sim"
   optionHelp = pure "path of the simulator"
@@ -34,29 +42,29 @@ instance IsOption Sim where
 main :: IO ()
 main = do
   runs <- findByExtension [".ml"] "test/run"
-  defaultMainWithIngredients (includingOptions [Option (Proxy @Heavy), Option (Proxy @Sim)] : defaultIngredients) $ askOption \(Heavy heavy) -> askOption \(Sim sim) ->
+  defaultMainWithIngredients (includingOptions [Option (Proxy @Heavy), Option (Proxy @Isa), Option (Proxy @Sim)] : defaultIngredients) $ askOption \(Heavy heavy) -> askOption \(Isa isa) -> askOption \(Sim sim) ->
     testGroup
       "hamal"
-      $ [ testGroup "run" [goldenVsString (takeBaseName ml) (ml -<.> "out") ((.uart) <$> (execute sim [ml] =<< inputOf ml)) | ml <- runs]
-        , minrt sim 8
+      $ [ testGroup "run" [goldenVsString (takeBaseName ml) (ml -<.> "out") ((.uart) <$> (execute isa sim [ml] =<< inputOf ml)) | ml <- runs]
+        , minrt isa sim 8
         ]
-        <> [minrt sim 128 | heavy]
+        <> [minrt isa sim 128 | heavy]
   where
     inputOf ml = listToMaybe <$> filterM doesFileExist [ml -<.> "in", ml -<.> "sld"]
 
-minrt :: FilePath -> Int -> TestTree
-minrt sim n =
-  withResource (execute sim ["test/minrt/minrt.ml", "test/minrt/minrt" <> show n <> ".ml"] (Just "test/minrt/contest.sld")) (const (pure ())) \getRun ->
+minrt :: FilePath -> FilePath -> Int -> TestTree
+minrt isa sim n =
+  withResource (execute isa sim ["test/minrt/minrt.ml", "test/minrt/minrt" <> show n <> ".ml"] (Just "test/minrt/contest.sld")) (const (pure ())) \getRun ->
     testGroup ("minrt" <> show n) [goldenVsString "ppm" ("test/minrt/minrt" <> show n <> ".ppm") ((.uart) <$> getRun)]
 
 newtype Run = Run {uart :: BL.ByteString}
 
-execute :: FilePath -> [FilePath] -> Maybe FilePath -> IO Run
-execute sim mls input = withSystemTempDirectory "hamal" \dir -> do
+execute :: FilePath -> FilePath -> [FilePath] -> Maybe FilePath -> IO Run
+execute isa sim mls input = withSystemTempDirectory "hamal" \dir -> do
   let file ext = dir </> "prog" <> ext
   src <- BL.intercalate "\n" <$> traverse BL.readFile ("runtime/prelude.ml" : mls)
   BL.writeFile (file ".s") =<< invoke "hamal" ["--lint"] src
-  _ <- invoke "isa" ["asm", file ".s"] ""
+  _ <- invoke isa ["asm", file ".s"] ""
   uart <- invoke sim (foldMap (\i -> ["-i", i]) input <> [file ".bin"]) ""
   pure Run {uart}
 
