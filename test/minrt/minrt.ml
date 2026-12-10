@@ -2428,7 +2428,6 @@ let rec rt size_x size_y version =
   let prev = create_pixelline () in
   let cur  = create_pixelline () in
   let next = create_pixelline () in
-  print_byte 170; (* TODO: adhoc for server.py *)
   read_parameter();
   write_ppm_header version;
   init_dirvecs();
