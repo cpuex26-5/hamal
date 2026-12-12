@@ -39,6 +39,7 @@ dumpName s = maybe name (\i -> name <> "-" <> show i) (iteration s) <.> "txt"
       Inline i -> Just i
       Beta i -> Just i
       Assoc i -> Just i
+      CSE i -> Just i
       ConstRemat i -> Just i
       ConstFold i -> Just i
       Elim i -> Just i
@@ -58,6 +59,7 @@ runInspect opts = interpret_ \(Inspect s x) ->
     Inline {} -> pCustom h x
     Beta {} -> pCustom h x
     Assoc {} -> pCustom h x
+    CSE {} -> pCustom h x
     ConstRemat {} -> pCustom h x
     ConstFold {} -> pCustom h x
     Elim {} -> pCustom h x

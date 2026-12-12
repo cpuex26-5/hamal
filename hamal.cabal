@@ -81,6 +81,7 @@ library
     Middleend.Opt.Assoc
     Middleend.Opt.Beta
     Middleend.Opt.ConstFold
+    Middleend.Opt.CSE
     Middleend.Opt.Elim
     Middleend.Opt.Inline
     Middleend.Opt.Rematerialize
