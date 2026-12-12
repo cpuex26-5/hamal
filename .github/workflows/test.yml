@@ -16,28 +16,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: true
-      - uses: haskell-actions/setup@v2
-        id: setup
-        with:
-          ghc-version: "9.14.1"
-          cabal-version: latest
-      - uses: actions/cache@v6
-        with:
-          path: ${{ steps.setup.outputs.cabal-store }}
-          key: ${{ runner.os }}-ghc-9.14.1-${{ hashFiles('cabal.project.freeze') }}
-          restore-keys: ${{ runner.os }}-ghc-9.14.1-
+      - uses: ./.github/actions/toolchain
       - name: Check isa is at a release tag
-        run: |
-          git -C external/isa fetch --depth=1 origin 'refs/tags/*:refs/tags/*'
-          git -C external/isa describe --tags --exact-match
-      - id: isa
-        run: echo "sha=$(git rev-parse HEAD:external/isa)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        id: isa-cache
-        with:
-          path: external/isa/target/release/isa
-          key: ${{ runner.os }}-isa-${{ steps.isa.outputs.sha }}
-      - if: steps.isa-cache.outputs.cache-hit != 'true'
-        run: cargo build --release --locked --manifest-path external/isa/Cargo.toml
+        run: git -C external/isa describe --tags --exact-match
       - run: make -C external/simulator CXX=clang++ sim
       - run: cabal update && cabal test --test-show-details=direct --test-options="--heavy --sim=external/simulator/sim --isa=external/isa/target/release/isa"

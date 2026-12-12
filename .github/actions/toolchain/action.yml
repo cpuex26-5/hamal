@@ -1,0 +1,27 @@
+name: toolchain
+runs:
+  using: composite
+  steps:
+    - uses: haskell-actions/setup@v2
+      id: setup
+      with:
+        ghc-version: "9.14.1"
+        cabal-version: latest
+    - uses: actions/cache@v6
+      with:
+        path: ${{ steps.setup.outputs.cabal-store }}
+        key: ${{ runner.os }}-ghc-9.14.1-${{ hashFiles('cabal.project.freeze') }}
+        restore-keys: ${{ runner.os }}-ghc-9.14.1-
+    - id: isa
+      shell: bash
+      run: |
+        git -C external/isa fetch --depth=1 origin 'refs/tags/*:refs/tags/*'
+        echo "sha=$(git rev-parse HEAD:external/isa)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v6
+      id: isa-cache
+      with:
+        path: external/isa/target/release/isa
+        key: ${{ runner.os }}-isa-${{ steps.isa.outputs.sha }}
+    - if: steps.isa-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: cargo build --release --locked --manifest-path external/isa/Cargo.toml

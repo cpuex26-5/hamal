@@ -17,30 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: git submodule update --init --depth=1 external/isa
-      - uses: haskell-actions/setup@v2
-        id: setup
-        with:
-          ghc-version: "9.14.1"
-          cabal-version: latest
-      - uses: actions/cache@v6
-        with:
-          path: ${{ steps.setup.outputs.cabal-store }}
-          key: ${{ runner.os }}-ghc-9.14.1-${{ hashFiles('cabal.project.freeze') }}
-          restore-keys: ${{ runner.os }}-ghc-9.14.1-
+      - uses: ./.github/actions/toolchain
       - run: cabal update && cabal build exe:hamal
-      - name: Resolve isa version
-        id: isa
-        run: |
-          git -C external/isa fetch --depth=1 origin 'refs/tags/*:refs/tags/*'
-          echo "sha=$(git rev-parse HEAD:external/isa)" >> "$GITHUB_OUTPUT"
-          echo "version=$(git -C external/isa describe --tags --always)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        id: isa-cache
-        with:
-          path: external/isa/target/release/isa
-          key: ${{ runner.os }}-isa-${{ steps.isa.outputs.sha }}
-      - if: steps.isa-cache.outputs.cache-hit != 'true'
-        run: cargo build --release --locked --manifest-path external/isa/Cargo.toml
       - name: Compile minrt
         run: |
           mkdir out
@@ -50,8 +28,7 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          ISA_VERSION: ${{ steps.isa.outputs.version }}
         run: |
           gh release delete nightly --cleanup-tag --yes || true
           gh release create nightly out/* --prerelease --target "$GITHUB_SHA" \
-            --title nightly --notes "built from ${GITHUB_SHA} with isa ${ISA_VERSION}"
+            --title nightly --notes "built from ${GITHUB_SHA} with isa $(git -C external/isa describe --tags --always)"

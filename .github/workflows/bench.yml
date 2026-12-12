@@ -1,0 +1,52 @@
+name: bench
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: bench
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: ./.github/actions/toolchain
+      - run: make -C external/simulator CXX=clang++ sim
+      - run: cabal update && cabal build exe:hamal
+      - name: Run minrt
+        run: |
+          mkdir out
+          for n in 128 256; do
+            { cat runtime/prelude.ml test/minrt/minrt.ml; echo "let _ = rt $n $n 3 in ()"; } \
+              | "$(cabal list-bin exe:hamal)" > out/minrt$n.s
+            external/isa/target/release/isa asm out/minrt$n.s
+            (cd external/simulator && ./sim -t -j"$GITHUB_WORKSPACE/out/$n.json" \
+              -i "$GITHUB_WORKSPACE/test/minrt/contest.sld" -o /dev/null "$GITHUB_WORKSPACE/out/minrt$n.bin")
+          done
+      - uses: actions/checkout@v7
+        with:
+          repository: cpuex26-5/bench
+          path: bench
+          ssh-key: ${{ secrets.BENCH_DEPLOY_KEY }}
+      - name: Push to bench
+        run: |
+          jq -n \
+            --arg sha "$GITHUB_SHA" \
+            --arg committedAt "$(git log -1 --format=%cI)" \
+            --arg subject "$(git log -1 --format=%s)" \
+            --arg sim "$(git rev-parse HEAD:external/simulator)" \
+            --arg isa "$(git -C external/isa describe --tags --always)" \
+            --slurpfile r128 out/128.json \
+            --slurpfile r256 out/256.json \
+            '{hamal: {$sha, $committedAt, $subject}, simulator: {sha: $sim}, isa: {version: $isa},
+              results: {"128": $r128[0], "256": $r256[0]}}' \
+            > "bench/data/$GITHUB_SHA.json"
+          git -C bench add data
+          git -C bench -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "data: hamal $(git log -1 --format='%h %s')"
+          git -C bench push
