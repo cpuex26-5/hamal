@@ -34,6 +34,7 @@ import Middleend.Opt.CSE (commonSubexprElim)
 import Middleend.Opt.ConstFold (constFold)
 import Middleend.Opt.Elim (elimDeadCode)
 import Middleend.Opt.Inline (inlining)
+import Middleend.Opt.KnownCon (knownConstructor)
 import Middleend.Opt.Rematerialize (constRemat)
 import Name (Fresh, Id, runFresh)
 import Prettyprinter (Pretty (..), line, viaShow, vsep, (<+>))
@@ -46,6 +47,7 @@ data Stage a where
   Inline :: Int -> Stage K.Exp
   Beta :: Int -> Stage K.Exp
   Assoc :: Int -> Stage K.Exp
+  KnownCon :: Int -> Stage K.Exp
   CSE :: Int -> Stage K.Exp
   ConstRemat :: Int -> Stage K.Exp
   ConstFold :: Int -> Stage K.Exp
@@ -65,6 +67,7 @@ stageName = \case
   Inline {} -> "inline"
   Beta {} -> "beta"
   Assoc {} -> "assoc"
+  KnownCon {} -> "knowncon"
   CSE {} -> "cse"
   ConstRemat {} -> "constremat"
   ConstFold {} -> "constfold"
@@ -101,6 +104,7 @@ invariants = \case
   Inline _ -> kInvariants
   Beta _ -> kInvariants
   Assoc _ -> kInvariants
+  KnownCon _ -> kInvariants
   CSE _ -> kInvariants
   ConstRemat _ -> kInvariants
   ConstFold _ -> kInvariants
@@ -158,6 +162,7 @@ compile enableLint iterLimit inlineLimit input = runFresh do
             (Inline, inlining inlineLimit)
           , (Beta, betaConvert)
           , (Assoc, pure . assocLet)
+          , (KnownCon, knownConstructor)
           , (CSE, commonSubexprElim)
           , (ConstRemat, constRemat)
           , (ConstFold, constFold)

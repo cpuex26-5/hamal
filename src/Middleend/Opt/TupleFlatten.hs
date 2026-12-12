@@ -1,4 +1,4 @@
-module Middleend.Opt.TupleFlatten (flattenArgs, flattenLetTuple) where
+module Middleend.Opt.TupleFlatten (flattenArgs) where
 
 import Basic (Binder (..), FunBind (..), PrimOp (..))
 import Control.Monad (when, zipWithM)
@@ -74,20 +74,3 @@ flattenArgs expr = runReader @Env M.empty (go expr)
               (\(arg, m) k -> maybe k (\binders -> LetTuple binders arg k) m)
               (App fun args')
               (zip args ms)
-
-flattenLetTuple :: Exp -> Exp
-flattenLetTuple = go M.empty
-  where
-    go env = \case
-      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}) -> e
-      If cnd thn els -> If cnd (go env thn) (go env els)
-      LetRec FunBind {binder, params, rhs} body -> LetRec FunBind {binder, params, rhs = go env rhs} (go env body)
-      Let binder rhs@(PrimOp (Tuple idents)) body -> Let binder rhs $ go (M.insert binder.name idents env) body
-      Let binder rhs body -> Let binder rhs (go env body)
-      LetTuple binders rhs body
-        | Just untupling <- M.lookup rhs env ->
-            foldr
-              (\(binder, ident) k -> Let binder (Var ident) k)
-              (go env body)
-              (zip binders untupling)
-      LetTuple binders rhs body -> LetTuple binders rhs (go env body)

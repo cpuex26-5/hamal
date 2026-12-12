@@ -10,7 +10,7 @@ import Effectful.Reader.Static (asks, local, runReader)
 import Middleend.KNormal (Exp (..))
 import Name (Id)
 
-data Value = VBool Bool | VInt Int | VFloat Float | VTuple [Id]
+data Value = VBool Bool | VInt Int | VFloat Float
 
 type Env = M.Map Id Value
 
@@ -23,7 +23,6 @@ constFold = runReader @Env M.empty . go
       Bool b -> pure $ Just (VBool b)
       Int n -> pure $ Just (VInt n)
       Float f -> pure $ Just (VFloat f)
-      PrimOp (Tuple xs) -> pure $ Just (VTuple xs)
       Var x -> lookupM x
       _ -> pure Nothing
 
@@ -34,7 +33,6 @@ constFold = runReader @Env M.empty . go
           Just (VBool b) -> Bool b
           Just (VInt n) -> Int n
           Just (VFloat f) -> Float f
-          Just (VTuple {}) -> e
           Nothing -> e
       e@(PrimOp op) -> do
         args <- traverse lookupM op
@@ -52,10 +50,7 @@ constFold = runReader @Env M.empty . go
         val <- valueOf rhs'
         Let binder rhs' <$> maybe id (local . M.insert binder.name) val (go body)
       LetRec fb body -> LetRec <$> traverse go fb <*> go body
-      LetTuple binders x body ->
-        lookupM x >>= \case
-          Just (VTuple xs) -> go $ foldr (\(b, y) -> Let b (Var y)) body (zip binders xs)
-          _ -> LetTuple binders x <$> go body
+      LetTuple binders x body -> LetTuple binders x <$> go body
 
 asBool :: Value -> Maybe Bool
 asBool = \case
