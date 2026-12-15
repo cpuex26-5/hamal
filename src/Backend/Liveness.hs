@@ -1,4 +1,4 @@
-module Backend.Liveness (NextUse (..), Occ (..), liveIns, liveOut, annotateBlock, annotate) where
+module Backend.Liveness (NextUse (..), Occ (..), liveIns, liveOut, annotateBlock, annotate, nextUseIns) where
 
 import Backend.Asm (Block (..), BlockId, FunDef (..), Stmt (..), unwrapOp)
 import Backend.Cfg (defsOf, successors, upwardExposed)
@@ -34,8 +34,17 @@ liveIns blocks = fixpoint step (S.empty <$ blocks)
 liveOut :: (Ord v) => M.Map BlockId (S.Set v) -> Block c x f -> S.Set v
 liveOut lins block = foldMap (lins M.!) (successors block)
 
+annotate :: FunDef Id Id -> FunDef Occ Occ
+annotate FunDef {label, ret, entry, blocks} = FunDef label ret entry blocks'
+  where
+    lins = liveIns blocks
+    blocks' = M.map (\block -> annotateBlock (liveOut lins block) block) blocks
+
 annotateBlock :: S.Set Id -> Block c Id Id -> Block c Occ Occ
-annotateBlock lout Block {xparams, fparams, body, term} = Block xparams' fparams' body' term'
+annotateBlock lout = snd . scan lout
+
+scan :: S.Set Id -> Block c Id Id -> (M.Map Id NextUse, Block c Occ Occ)
+scan lout Block {xparams, fparams, body, term} = (mTop, Block xparams' fparams' body' term')
   where
     occ m var = Occ var (M.findWithDefault Never var m)
     useAt i vars m = foldr (\v -> M.insert v (At i)) m vars
@@ -53,8 +62,9 @@ annotateBlock lout Block {xparams, fparams, body, term} = Block xparams' fparams
     xparams' = occ mTop <$> xparams
     fparams' = occ mTop <$> fparams
 
-annotate :: FunDef Id Id -> FunDef Occ Occ
-annotate FunDef {label, ret, entry, blocks} = FunDef label ret entry blocks'
+nextUseIns :: FunDef Id Id -> M.Map BlockId (M.Map Id NextUse)
+nextUseIns FunDef {blocks} = M.map top blocks
   where
     lins = liveIns blocks
-    blocks' = M.map (\block -> annotateBlock (liveOut lins block) block) blocks
+    top block@Block {xparams, fparams} =
+      fst (scan (liveOut lins block) block) `M.withoutKeys` S.fromList (xparams <> fparams)

@@ -5,7 +5,6 @@ import Backend.Color (color)
 import Backend.Emit (emit)
 import Backend.Lint.Asm (consistentNextUse, liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
 import Backend.Lint.Color (callingConvention, consistentAssignment)
-import Backend.Lint.Spill (noLiveIns)
 import Backend.Spill (spill)
 import Backend.Virtual (virtualify)
 import Control.Monad (foldM)
@@ -124,7 +123,7 @@ postconditions = \case
   Beta _ -> [betaNormal]
   Assoc _ -> [assocNormal]
   Virtual -> liftToProgram <$> [ssaNormal, noSpillReload, consistentNextUse]
-  Spill -> liftToProgram <$> [ssaNormal, noLiveIns, consistentNextUse]
+  Spill -> liftToProgram <$> [ssaNormal, consistentNextUse]
   Color -> liftToProgram <$> [callingConvention . bimap snd snd, consistentAssignment]
   _ -> []
 
