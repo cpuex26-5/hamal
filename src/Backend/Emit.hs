@@ -145,6 +145,7 @@ emitInst rdM = \case
   Fle lhs rhs -> for_ rdM \rd -> emitI "fle.s" [build rd, build lhs, build rhs]
   FSqrt rs -> for_ rdM \rd -> emitI "fsqrt.s" [build rd, build rs]
   FAbs rs -> for_ rdM \rd -> emitI "fabs.s" [build rd, build rs]
+  Floor rs -> for_ rdM \rd -> emitI "floor" [build rd, build rs]
   FLw offset addr -> for_ rdM \rd -> emitI "flw" [build rd, memFormat offset addr]
   FloatOfInt rs -> for_ rdM \rd -> emitI "fcvt.s.w" [build rd, build rs]
   IntOfFloat rs -> for_ rdM \rd -> emitI "fcvt.w.s" [build rd, build rs]

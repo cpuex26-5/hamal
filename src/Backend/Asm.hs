@@ -117,7 +117,7 @@ data Inst (c :: RegClass) x f where
   Fle :: f -> f -> Inst GPR x f
   FSqrt :: f -> Inst FPR x f
   FAbs :: f -> Inst FPR x f
-  -- Floor :: f -> Inst FPR x f
+  Floor :: f -> Inst FPR x f
   FloatOfInt :: x -> Inst FPR x f
   IntOfFloat :: f -> Inst GPR x f
   FloatOfBits :: x -> Inst FPR x f
@@ -316,7 +316,7 @@ instance (Pretty x, Pretty f) => Pretty (Inst c x f) where
     Fle rs1 rs2 -> P.insn "fle" [pretty rs1, pretty rs2]
     FSqrt rs -> P.insn "fsqrt" [pretty rs]
     FAbs rs -> P.insn "fabs" [pretty rs]
-    -- Floor rs -> P.insn "floor" [pretty rs]
+    Floor rs -> P.insn "floor" [pretty rs]
     FloatOfInt rs -> P.insn "float_of_int" [pretty rs]
     IntOfFloat rs -> P.insn "int_of_float" [pretty rs]
     FloatOfBits rs -> P.insn "float_of_bits" [pretty rs]

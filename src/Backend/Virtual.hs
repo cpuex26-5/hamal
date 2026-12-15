@@ -176,7 +176,7 @@ withDst hint k initialize = case k of
     initialize dst
     deliver k (Gpr dst)
 
-vPrimOp :: forall c es r. (Fresh :> es, Reader Env :> es, Writer (Blocks r) :> es, Reader Statics :> es, State Body :> es) => SingClass c -> Cont es c r -> B.PrimOp Id -> Eff es (Terminator r Id Id)
+vPrimOp :: forall c es r. (Fresh :> es, Reader Env :> es, Reader Statics :> es, State Body :> es) => SingClass c -> Cont es c r -> B.PrimOp Id -> Eff es (Terminator r Id Id)
 vPrimOp c k = \case
   B.Not b | Refl <- expect c SGPR -> yield c k (Xori b 1)
   B.Xor lhs rhs | Refl <- expect c SGPR -> yield c k (Xor lhs rhs)
@@ -192,33 +192,7 @@ vPrimOp c k = \case
   B.FDiv lhs rhs | Refl <- expect c SFPR -> yield c k (FDiv lhs rhs)
   B.FSqrt f | Refl <- expect c SFPR -> yield c k (FSqrt f)
   B.FAbs f | Refl <- expect c SFPR -> yield c k (FAbs f)
-  B.Floor f | Refl <- expect c SFPR -> do
-    rounded <- fresh "rounded"
-    casted <- fresh "casted"
-    flag <- fresh "flag"
-    zero <- fresh "zero"
-
-    ans <- fresh "ans"
-    join <- freshBlock "join"
-    block join [] [ans] (deliver k (Fpr ans))
-
-    keep <- freshBlock "keep"
-    block @es @r keep [] [] $
-      pure (Jump join [] [casted])
-
-    dec <- fresh "dec"
-    deccasted <- fresh "deccasted"
-    withDec <- freshBlock "decrement"
-    block @es @r withDec [] [] do
-      emit $ Let (Just (Gpr dec)) (Addi rounded (-1))
-      emit $ Let (Just (Fpr deccasted)) (FloatOfInt dec)
-      pure (Jump join [] [deccasted])
-
-    emit $ Let (Just (Gpr rounded)) (IntOfFloat f)
-    emit $ Let (Just (Fpr casted)) (FloatOfInt rounded)
-    emit $ Let (Just (Gpr flag)) (Fle casted f)
-    emit $ Let (Just (Gpr zero)) (Li 0)
-    pure (Br Neq flag zero keep withDec)
+  B.Floor f | Refl <- expect c SFPR -> yield c k (Floor f)
   B.Set cmp lhs rhs | Refl <- expect c SGPR -> case cmp of
     B.ICmp rel -> case rel of
       Eq -> via Seqz (Xor lhs rhs)
