@@ -21,6 +21,7 @@ instance Pretty NextUse where
     Never -> "never"
 
 data Occ = Occ {var :: Id, next :: NextUse}
+  deriving stock (Eq, Ord)
 
 instance Pretty Occ where
   pretty Occ {var, next} = pretty var <> ":" <> pretty next

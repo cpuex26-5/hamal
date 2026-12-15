@@ -2,7 +2,8 @@ module Backend.Color (color) where
 
 import Backend.Abi (Abi (..), fabi, xabi)
 import Backend.Asm (Block (..), Callee, FReg, FunDef (..), Inst (..), Operand (..), Program (..), Stmt (..), Terminator (..), XReg (..))
-import Backend.Liveness (NextUse (..), Occ (..), annotate)
+import Backend.Cfg (reversePostOrder)
+import Backend.Liveness (NextUse (..), Occ (..), annotate, liveIns)
 import Backend.ParallelMove (sequentialize)
 import Data.Bifoldable (Bifoldable, bifoldr)
 import Data.Bifunctor (Bifunctor, bimap, first, second)
@@ -32,15 +33,26 @@ atArgs Abi {args} vars
   | otherwise = error "too many args"
 
 assign :: FunDef Occ Occ -> Coloring
-assign FunDef {blocks} = foldMap assignBlock blocks
+assign FunDef {entry, blocks} = foldl' assignBlock mempty (reversePostOrder entry blocks)
   where
-    assignBlock Block {xparams, fparams, body} = Coloring xbank.col fbank.col
+    lins = liveIns $ M.map (bimap (.var) (.var)) blocks
+
+    assignBlock Coloring {xcol, fcol} bid = Coloring xbank.col fbank.col
       where
-        prologue abi params bank = foldr (uncurry defAt) bank (atArgs abi params)
+        lin = lins M.! bid
+        Block {xparams, fparams, body} = blocks M.! bid
+
         banks =
-          ( prologue xabi xparams (Bank xabi M.empty S.empty)
-          , prologue fabi fparams (Bank fabi M.empty S.empty)
+          ( prologue xabi xparams (Bank xabi xcol (busyFrom xcol))
+          , prologue fabi fparams (Bank fabi fcol (busyFrom fcol))
           )
+          where
+            prologue :: (Ord r) => Abi r -> [Occ] -> Bank r -> Bank r
+            prologue abi params bank
+              | bid == entry = foldr (uncurry defAt) bank (atArgs abi params)
+              | otherwise = foldr def bank params
+            busyFrom :: (Ord r) => M.Map Id r -> S.Set r
+            busyFrom col = S.fromList $ M.elems $ M.restrictKeys col lin
 
         (xbank, fbank) = foldl' assignStmt banks body
 
@@ -105,9 +117,11 @@ rewrite Coloring {xcol, fcol} FunDef {label, ret, entry, blocks} = FunDef label 
 
     rewriteTerm = \case
       Jump j xargs fargs ->
-        let xs = atArgs xabi xargs
-            fs = atArgs fabi fargs
+        let xs = [(xa, xcol M.! xp) | (xp, xa) <- zip xparams xargs]
+            fs = [(fa, fcol M.! fp) | (fp, fa) <- zip fparams fargs]
          in (copyArgs xs fs, Jump j xs fs)
+        where
+          Block {xparams, fparams} = blocks M.! j
       Ret (Gpr v) -> let t = (v, xabi.ret) in (copyArgs [t] [], Ret (Gpr t))
       Ret (Fpr v) -> let t = (v, fabi.ret) in (copyArgs [] [t], Ret (Fpr t))
       TailCall callee xargs fargs -> invoke TailCall callee xargs fargs
