@@ -2,6 +2,7 @@ module Middleend.Opt.TupleFlatten (flattenArgs) where
 
 import Basic (Binder (..), FunBind (..), PrimOp (..))
 import Control.Monad (when, zipWithM)
+import Data.Foldable (toList)
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as S
@@ -15,20 +16,21 @@ import Type qualified as T
 unknownFun :: Exp -> S.Set Id
 unknownFun = go S.empty
   where
-    go :: S.Set Id -> Exp -> S.Set Id
     go env = \case
-      (Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}) -> S.empty
-      If _ cnd thn -> go env cnd <> go env thn
+      (Unit; Bool {}; Int {}; Float {}) -> S.empty
+      Var var -> S.singleton var
+      PrimOp op -> S.fromList (toList op)
+      If _ els thn -> go env els <> go env thn
       Let _ rhs body -> go env rhs <> go env body
-      LetRec funbind body -> go (S.insert funbind.binder.name env) body
+      LetRec FunBind {binder = Binder {name}, rhs} body -> go (S.insert name env) rhs <> go (S.insert name env) body
       LetTuple _ _ body -> go env body
       App _ args -> S.fromList $ filter (`S.member` env) args
 
-data ParamPos = Keep | Spread [T.Type]
+data Split = Keep | Spread [T.Type]
 
-type Env = M.Map Id [ParamPos]
+type Env = M.Map Id [Split]
 
-spread :: (Fresh :> es) => Id -> ParamPos -> Eff es (Maybe [Binder Id T.Type])
+spread :: (Fresh :> es) => Id -> Split -> Eff es (Maybe [Binder Id T.Type])
 spread name = \case
   Keep -> pure Nothing
   Spread tys -> Just <$> traverse (\ty -> Binder <$> refresh name <*> pure ty) tys

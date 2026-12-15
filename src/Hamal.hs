@@ -157,7 +157,7 @@ compile enableLint iterLimit inlineLimit input = runFresh do
               next <- foldM (\e (stg, pass) -> stage (stg iter) $ pass e) knorm passes
               if knorm == next then pure next else go (iter + 1) next
         passes =
-          [ -- (STupleFlatten, fmap flattenLetTuple . flattenArgs)
+          [ -- (TupleFlatten, flattenArgs)
             (Inline, inlining inlineLimit)
           , (Beta, betaConvert)
           , (Assoc, pure . assocLet)

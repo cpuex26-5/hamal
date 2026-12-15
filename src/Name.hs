@@ -1,4 +1,4 @@
-module Name (Symbol, Id, Label (..), Fresh, fresh, refresh, runFresh) where
+module Name (Symbol, Id, Label (..), Fresh, fresh, refresh, runFresh, refreshAnn) where
 
 import Buildable (Buildable (..))
 import Data.ByteString.Builder (intDec, shortByteString)
@@ -47,3 +47,6 @@ fresh hint = refresh Id {hint, unique = 0}
 
 refresh :: (Fresh :> es) => Id -> Eff es Id
 refresh name = stateStaticRep \(Counter n) -> (name {unique = n}, Counter (n + 1))
+
+refreshAnn :: (Fresh :> es) => Symbol -> Id -> Eff es Id
+refreshAnn ann name = refresh (name {hint = name.hint <> "_" <> ann})
