@@ -72,15 +72,18 @@ emitStmt = \case
 emitTerm :: (Writer BB.Builder :> es, Reader Frame :> es) => Terminator r XReg FReg -> Eff es ()
 emitTerm = \case
   Jump j _ _ -> emitI "j" [build (blockLabel j)]
-  Br rel lhs rhs thn _ -> emitI b [build lhs, build rhs, build (blockLabel thn)]
+  Br rel lhs rhs thn _ -> emitI (prefix <> suffix) [build lhs, build rhs, build (blockLabel thn)]
     where
-      b = case rel of
-        Eq -> "beq"
-        Neq -> "bne"
-        Lt -> "blt"
-        Le -> "ble"
-        Gt -> "bgt"
-        Ge -> "bge"
+      prefix = case lhs of
+        Gpr _ -> "b"
+        Fpr _ -> "fb"
+      suffix = case rel of
+        Eq -> "eq"
+        Neq -> "ne"
+        Lt -> "lt"
+        Le -> "le"
+        Gt -> "gt"
+        Ge -> "ge"
   (Ret {}; RetUnit) -> do
     frame <- ask @Frame
     unless frame.isLeaf $ emitI "lw" [build Ra, memFormat (frame.size - 4) Sp]

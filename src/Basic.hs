@@ -1,4 +1,4 @@
-module Basic (PrimOp (..), Rel (..), Cmp (..), Binder (..), FunBind (..), compareOf) where
+module Basic (PrimOp (..), Rel (..), Cmp (..), Binder (..), FunBind (..), compareOf, negateRel) where
 
 import Data.Bifunctor.TH (deriveBifoldable, deriveBifunctor, deriveBitraversable)
 import Data.Functor.Classes (Show1)
@@ -74,6 +74,15 @@ compareOf rel lhs rhs = case rel of
   Le -> lhs <= rhs
   Gt -> lhs > rhs
   Ge -> lhs >= rhs
+
+negateRel :: Rel -> Rel
+negateRel = \case
+  Eq -> Neq
+  Neq -> Eq
+  Lt -> Ge
+  Le -> Gt
+  Gt -> Le
+  Ge -> Lt
 
 instance Pretty Rel where
   pretty Eq = "="

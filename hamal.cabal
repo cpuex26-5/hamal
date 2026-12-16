@@ -60,6 +60,7 @@ library
     Backend.Liveness
     Backend.Opt.DDE
     Backend.Opt.FoldMemOffset
+    Backend.Opt.FuseCmpBranch
     Backend.ParallelMove
     Backend.Spill
     Backend.Virtual
