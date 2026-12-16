@@ -74,7 +74,7 @@ data Callee x = Direct Label | Indirect x
 
 data Terminator (r :: RegClass) x f where
   Jump :: BlockId -> [x] -> [f] -> Terminator r x f
-  Br :: Rel -> x -> x -> BlockId -> BlockId -> Terminator r x f
+  Br :: Rel -> Operand c x f -> Operand c x f -> BlockId -> BlockId -> Terminator r x f
   Ret :: Operand r x f -> Terminator r x f
   RetUnit :: Terminator Void x f
   TailCall :: Callee x -> [x] -> [f] -> Terminator r x f

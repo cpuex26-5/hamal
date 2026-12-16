@@ -143,7 +143,7 @@ vExp c k = \case
     block el [] [] (vExp c k' els)
     zero <- fresh "zero"
     emit $ Let (Just (Gpr zero)) (Li 0)
-    pure $ Br Neq cnd zero tl el
+    pure $ Br Neq (Gpr cnd) (Gpr zero) tl el
   C.Let binder rhs body | SomeClass c' <- classOf binder.ty -> do
     let body' = local (M.insert binder.name (SomeClass c')) (vExp c k body)
     vExp c' (Bind (operand c' binder.name) body') rhs

@@ -49,7 +49,7 @@ deadDefElimF fundef@FunDef {blocks} = mapBlocks elim fundef
         <> concat
           [ case term of
               Jump _ xargs fargs -> xargs <> fargs
-              Br _ lhs rhs _ _ -> [lhs, rhs]
+              Br _ lhs rhs _ _ -> [unwrapOp lhs, unwrapOp rhs]
               Ret r -> [unwrapOp r]
               TailCall callee xargs fargs -> toList callee <> xargs <> fargs
               RetUnit; Halt -> []
