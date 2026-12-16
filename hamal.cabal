@@ -36,6 +36,7 @@ common defaults
     OrPatterns
     OverloadedRecordDot
     OverloadedStrings
+    PatternSynonyms
     RecordWildCards
     StrictData
     TemplateHaskell

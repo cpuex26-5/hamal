@@ -1,6 +1,6 @@
 module Backend.Opt.Combine (combine) where
 
-import Affine (Affine (..), atom, cAtom, scale)
+import Affine (Affine (..), constant, scale, var)
 import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program, RegClass (..), Stmt (..), traverseFunDefs)
 import Backend.Cfg (reversePostOrder)
 import Data.Bifunctor (first)
@@ -21,14 +21,14 @@ data Simple = Constant Int | Offset Id Int
 
 affine :: Simple -> Affine
 affine = \case
-  Constant n -> cAtom n
-  Offset x n -> atom x <> cAtom n
+  Constant n -> constant n
+  Offset x n -> var x <> constant n
 
 simple :: Affine -> Maybe Simple
-simple (Affine terms constant)
-  | M.null terms = Just (Constant constant)
-  | [(base, 1)] <- M.toList terms = Just (Offset base constant)
-  | otherwise = Nothing
+simple = \case
+  Affine [] c -> Just (Constant c)
+  Affine [(base, 1)] c -> Just (Offset base c)
+  _ -> Nothing
 
 type Env = M.Map Id Simple
 
@@ -62,29 +62,29 @@ combineStmt (Let dst inst) = do
 eval :: Inst GPR Simple f -> Maybe Affine
 eval = \case
   Mv (Gpr s) -> Just (affine s)
-  Li n -> Just (cAtom n)
-  Addi s n -> Just (affine s <> cAtom n)
+  Li n -> Just (constant n)
+  Addi s n -> Just (affine s <> constant n)
   Add s t -> Just (affine s <> affine t)
   Sub s t -> Just (affine s ~~ affine t)
   Neg s -> Just (invert (affine s))
   Slli s shamt -> Just (scale (2 ^ shamt) (affine s))
-  Xor (Constant n) (Constant m) -> Just (cAtom (n `xor` m))
-  Xori (Constant n) imm -> Just (cAtom (n `xor` imm))
-  Srai (Constant n) shamt -> Just (cAtom (n `shiftR` shamt))
-  Slt (Constant n) (Constant m) -> Just (cAtom (fromEnum (n < m)))
-  Seqz (Constant n) -> Just (cAtom (fromEnum (n == 0)))
-  Snez (Constant n) -> Just (cAtom (fromEnum (n /= 0)))
+  Xor (Constant n) (Constant m) -> Just (constant (n `xor` m))
+  Xori (Constant n) imm -> Just (constant (n `xor` imm))
+  Srai (Constant n) shamt -> Just (constant (n `shiftR` shamt))
+  Slt (Constant n) (Constant m) -> Just (constant (fromEnum (n < m)))
+  Seqz (Constant n) -> Just (constant (fromEnum (n == 0)))
+  Snez (Constant n) -> Just (constant (fromEnum (n /= 0)))
   _ -> Nothing
 
 materialize :: Affine -> Maybe (Inst GPR Id Id)
 materialize = \case
-  Affine terms constant | M.null terms -> pure $ Li constant
-  Affine (M.toList -> [(x, 1)]) 0 -> pure $ Mv (Gpr x)
-  Affine (M.toList -> [(x, 1)]) n | fitsImm n -> pure $ Addi x n -- TODO: adhoc
-  Affine (M.toList -> [(x, 1), (y, 1)]) 0 -> pure $ Add x y
-  Affine (M.toList -> [(x, 1), (y, -1)]) 0 -> pure $ Sub x y
-  Affine (M.toList -> [(x, -1)]) 0 -> pure $ Neg x
-  Affine (M.toList -> [(x, log2 -> Just shamt)]) 0 -> pure $ Slli x shamt
+  Affine [] c -> pure $ Li c
+  Affine [(x, 1)] 0 -> pure $ Mv (Gpr x)
+  Affine [(x, 1)] n | fitsImm n -> pure $ Addi x n -- TODO: adhoc
+  Affine [(x, 1), (y, 1)] 0 -> pure $ Add x y
+  Affine [(x, 1), (y, -1)] 0 -> pure $ Sub x y
+  Affine [(x, -1)] 0 -> pure $ Neg x
+  Affine [(x, log2 -> Just shamt)] 0 -> pure $ Slli x shamt
   _ -> Nothing
   where
     fitsImm n = -2048 <= n && n < 2048
