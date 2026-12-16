@@ -5,6 +5,7 @@ import Backend.Color (color)
 import Backend.Emit (emit)
 import Backend.Lint.Asm (consistentNextUse, liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
 import Backend.Lint.Color (callingConvention, consistentAssignment)
+import Backend.Opt.DDE (deadDefElim)
 import Backend.Spill (spill)
 import Backend.Virtual (virtualify)
 import Control.Monad (foldM)
@@ -31,7 +32,7 @@ import Middleend.Opt.Assoc (assocLet)
 import Middleend.Opt.Beta (betaConvert)
 import Middleend.Opt.CSE (commonSubexprElim)
 import Middleend.Opt.ConstFold (constFold)
-import Middleend.Opt.Elim (elimDeadCode)
+import Middleend.Opt.DCE (deadCodeElim)
 import Middleend.Opt.Inline (inlining)
 import Middleend.Opt.KnownCon (knownConstructor)
 import Middleend.Opt.Rematerialize (constRemat)
@@ -50,10 +51,12 @@ data Stage a where
   CSE :: Int -> Stage K.Exp
   ConstRemat :: Int -> Stage K.Exp
   ConstFold :: Int -> Stage K.Exp
-  Elim :: Int -> Stage K.Exp
-  Optimized :: Stage K.Exp
+  DCE :: Int -> Stage K.Exp
+  MOptimized :: Stage K.Exp
   Closure :: Stage C.Program
   Virtual :: Stage (A.Program Id Id)
+  DDE :: Stage (A.Program Id Id)
+  BOptimized :: Stage (A.Program Id Id)
   Spill :: Stage (A.Program Id Id)
   Color :: Stage (A.Program (Id, A.XReg) (Id, A.FReg))
 
@@ -70,10 +73,12 @@ stageName = \case
   CSE {} -> "cse"
   ConstRemat {} -> "constremat"
   ConstFold {} -> "constfold"
-  Elim {} -> "elim"
-  Optimized -> "optimized"
+  DCE {} -> "dce"
+  MOptimized -> "middle-optimized"
   Closure -> "closure"
   Virtual -> "virtual"
+  DDE {} -> "dde"
+  BOptimized -> "back-optimized"
   Spill -> "spill"
   Color -> "color"
 
@@ -107,10 +112,12 @@ invariants = \case
   CSE _ -> kInvariants
   ConstRemat _ -> kInvariants
   ConstFold _ -> kInvariants
-  Elim _ -> kInvariants
-  Optimized -> kInvariants
+  DCE _ -> kInvariants
+  MOptimized -> kInvariants
   Closure -> cInvariants
   Virtual -> bInvariants
+  DDE -> bInvariants
+  BOptimized -> bInvariants
   Spill -> bInvariants
   Color -> bInvariants
   where
@@ -129,14 +136,15 @@ postconditions = \case
 
 compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Bool -> Int -> Int -> ByteString -> Eff es Builder
 compile enableLint iterLimit inlineLimit input = runFresh do
-  syntax <- stage Parsed . either (throwError . ParseError) pure $ runAlex input parse
-  typed <- stage Typed . runErrorNoCallStackWith (throwError . TypeError) $ typing syntax
-  knorm <- stage KNormal . kNormal $ typed
-  middle <- stage Optimized $ optimize knorm
-  closure <- stage Closure . closureConvert $ middle
-  virtual <- stage Virtual . virtualify $ closure
-  spilled <- stage Spill (spill virtual)
-  colored <- stage Color . pure . color $ spilled
+  syntax <- stage Parsed $ either (throwError . ParseError) pure (runAlex input parse)
+  typed <- stage Typed $ runErrorNoCallStackWith (throwError . TypeError) (typing syntax)
+  knorm <- stage KNormal $ kNormal typed
+  middle <- stage MOptimized $ mOptimize knorm
+  closure <- stage Closure $ closureConvert middle
+  virtual <- stage Virtual $ virtualify closure
+  back <- stage BOptimized $ bOptimize virtual
+  spilled <- stage Spill $ spill back
+  colored <- stage Color . pure $ color spilled
   emit . bimap snd snd $ colored
   where
     stage :: (Show a, Inspect :> es, Error CompileError :> es) => Stage a -> Eff es a -> Eff es a
@@ -147,8 +155,8 @@ compile enableLint iterLimit inlineLimit input = runFresh do
         [] -> pure x
         vs -> throwError (LintError (stageName s) vs)
 
-    optimize :: (Error CompileError :> es, Fresh :> es, Inspect :> es, Log :> es) => K.Exp -> Eff es K.Exp
-    optimize = go 1
+    mOptimize :: (Error CompileError :> es, Fresh :> es, Inspect :> es, Log :> es) => K.Exp -> Eff es K.Exp
+    mOptimize = go 1
       where
         go iter knorm
           | iter > iterLimit = pure knorm
@@ -165,5 +173,8 @@ compile enableLint iterLimit inlineLimit input = runFresh do
           , (CSE, commonSubexprElim)
           , (ConstRemat, constRemat)
           , (ConstFold, constFold)
-          , (Elim, elimDeadCode)
+          , (DCE, deadCodeElim)
           ]
+    bOptimize virtual = foldM (\e (stg, pass) -> stage stg (pass e)) virtual passes
+      where
+        passes = [(DDE, pure . deadDefElim)]

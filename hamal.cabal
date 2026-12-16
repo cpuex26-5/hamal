@@ -58,6 +58,7 @@ library
     Backend.Lint.Asm
     Backend.Lint.Color
     Backend.Liveness
+    Backend.Opt.DDE
     Backend.ParallelMove
     Backend.Spill
     Backend.Virtual
@@ -81,7 +82,7 @@ library
     Middleend.Opt.Beta
     Middleend.Opt.ConstFold
     Middleend.Opt.CSE
-    Middleend.Opt.Elim
+    Middleend.Opt.DCE
     Middleend.Opt.Inline
     Middleend.Opt.KnownCon
     Middleend.Opt.Rematerialize

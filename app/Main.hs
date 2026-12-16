@@ -43,10 +43,12 @@ dumpName s = maybe name (\i -> name <> "-" <> show i) (iteration s) <.> "txt"
       CSE i -> Just i
       ConstRemat i -> Just i
       ConstFold i -> Just i
-      Elim i -> Just i
-      Optimized -> Nothing
+      DCE i -> Just i
+      MOptimized -> Nothing
       Closure -> Nothing
       Virtual -> Nothing
+      DDE -> Nothing
+      BOptimized -> Nothing
       Spill -> Nothing
       Color -> Nothing
 
@@ -64,10 +66,12 @@ runInspect opts = interpret_ \(Inspect s x) ->
     CSE {} -> pCustom h x
     ConstRemat {} -> pCustom h x
     ConstFold {} -> pCustom h x
-    Elim {} -> pCustom h x
-    Optimized -> pCustom h x
+    DCE {} -> pCustom h x
+    MOptimized -> pCustom h x
     Closure -> pCustom h x
     Virtual -> pCustom h x
+    DDE -> pCustom h x
+    BOptimized -> pCustom h x
     Spill -> pCustom h x
     Color -> pCustom h x
 

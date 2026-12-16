@@ -1,4 +1,4 @@
-module Middleend.Opt.Elim (elimDeadCode) where
+module Middleend.Opt.DCE (deadCodeElim) where
 
 import Basic (Binder (..), FunBind (..), PrimOp (..))
 import Data.Set qualified as S
@@ -20,8 +20,8 @@ isPure = \case
       (Not {}; Xor {}; Neg {}; Add {}; Sub {}; Slli {}; Srai {}; FNeg {}; FAbs {}; FAdd {}; FSub {}; FMul {}; FDiv {}; FSqrt {}; Tuple {}; Array {}; Get {}; Floor {}; Set {}; FloatOfInt {}; IntOfFloat {}; Coerce {}) -> True
       (Put {}; In {}; Out {}) -> False
 
-elimDeadCode :: (Log :> es) => Exp -> Eff es Exp
-elimDeadCode = go
+deadCodeElim :: (Log :> es) => Exp -> Eff es Exp
+deadCodeElim = go
   where
     prune live binder kept body
       | live = pure kept
