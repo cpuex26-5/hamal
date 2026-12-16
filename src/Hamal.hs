@@ -6,6 +6,7 @@ import Backend.Emit (emit)
 import Backend.Lint.Asm (consistentNextUse, liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
 import Backend.Lint.Color (callingConvention, consistentAssignment)
 import Backend.Opt.DDE (deadDefElim)
+import Backend.Opt.FoldMemOffset (foldMemOffset)
 import Backend.Spill (spill)
 import Backend.Virtual (virtualify)
 import Control.Monad (foldM)
@@ -55,6 +56,7 @@ data Stage a where
   MOptimized :: Stage K.Exp
   Closure :: Stage C.Program
   Virtual :: Stage (A.Program Id Id)
+  FoldMemOffset :: Stage (A.Program Id Id)
   DDE :: Stage (A.Program Id Id)
   BOptimized :: Stage (A.Program Id Id)
   Spill :: Stage (A.Program Id Id)
@@ -77,6 +79,7 @@ stageName = \case
   MOptimized -> "middle-optimized"
   Closure -> "closure"
   Virtual -> "virtual"
+  FoldMemOffset {} -> "foldmemoffset"
   DDE {} -> "dde"
   BOptimized -> "back-optimized"
   Spill -> "spill"
@@ -116,6 +119,7 @@ invariants = \case
   MOptimized -> kInvariants
   Closure -> cInvariants
   Virtual -> bInvariants
+  FoldMemOffset -> bInvariants
   DDE -> bInvariants
   BOptimized -> bInvariants
   Spill -> bInvariants
@@ -177,4 +181,4 @@ compile enableLint iterLimit inlineLimit input = runFresh do
           ]
     bOptimize virtual = foldM (\e (stg, pass) -> stage stg (pass e)) virtual passes
       where
-        passes = [(DDE, pure . deadDefElim)]
+        passes = [(FoldMemOffset, pure . foldMemOffset), (DDE, pure . deadDefElim)]

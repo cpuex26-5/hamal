@@ -59,6 +59,7 @@ library
     Backend.Lint.Color
     Backend.Liveness
     Backend.Opt.DDE
+    Backend.Opt.FoldMemOffset
     Backend.ParallelMove
     Backend.Spill
     Backend.Virtual
