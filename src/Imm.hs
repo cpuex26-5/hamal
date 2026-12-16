@@ -11,10 +11,10 @@ import GHC.TypeNats (KnownNat, Nat, natVal, type (+), type (-), type (<=), type 
 import Prettyprinter (Pretty (pretty))
 
 newtype SImm (n :: Nat) = MkSImm Int32
-  deriving newtype (Show, Eq)
+  deriving newtype (Show, Eq, Ord)
 
 newtype UImm (n :: Nat) = MkUImm Int32
-  deriving newtype (Show, Eq)
+  deriving newtype (Show, Eq, Ord)
 
 pattern SImm :: Int32 -> SImm n
 pattern SImm v <- MkSImm v

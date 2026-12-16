@@ -6,6 +6,7 @@ import Control.Comonad.Cofree (Cofree (..))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Cont (ContT (..), evalContT)
 import Data.Bitraversable (Bitraversable (bitraverse))
+import Data.Int (Int32)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Effectful (Eff, (:>))
@@ -19,7 +20,7 @@ import Type (Type)
 data Exp
   = Unit
   | Bool Bool
-  | Int Int
+  | Int Int32
   | Float Float
   | Var Id
   | PrimOp (PrimOp Id)

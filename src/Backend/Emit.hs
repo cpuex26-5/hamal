@@ -36,7 +36,7 @@ regHp = Gp
 emit :: Program XReg FReg -> Eff es BB.Builder
 emit (Program heapBase fundefs main) = execWriter do
   emitI "li" [build Sp, BB.intDec 0x0800_0000]
-  emitI "li" [build regHp, BB.intDec heapBase]
+  emitI "li" [build regHp, BB.int32Dec heapBase]
   emitFun main
   mapM_ emitFun fundefs
 
@@ -119,7 +119,7 @@ memFormat offset base = BB.intDec offset <> "(" <> build base <> ")"
 
 emitInst :: (Writer BB.Builder :> es, Reader Frame :> es) => Maybe (Operand c XReg FReg) -> Inst c XReg FReg -> Eff es ()
 emitInst rdM = \case
-  Li imm -> for_ rdM \rd -> emitI "li" [build rd, BB.intDec imm]
+  Li imm -> for_ rdM \rd -> emitI "li" [build rd, BB.int32Dec imm]
   La label -> for_ rdM \rd -> emitI "la" [build rd, build label]
   Mv rs -> case rs of
     Gpr x -> for_ rdM \rd -> unless (rs == rd) $ emitI "mv" [build rd, build x]

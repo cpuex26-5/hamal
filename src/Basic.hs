@@ -4,6 +4,7 @@ import Data.Bifunctor.TH (deriveBifoldable, deriveBifunctor, deriveBitraversable
 import Data.Functor.Classes (Show1)
 import GHC.Generics (Generic1)
 import Generic.Data (Generically1 (..))
+import Imm (UImm)
 import Prettyprinter (Pretty (..), tupled, (<+>))
 
 data PrimOp a
@@ -12,8 +13,8 @@ data PrimOp a
   | Neg a
   | Add a a
   | Sub a a
-  | Slli a Int
-  | Srai a Int
+  | Slli a (UImm 5)
+  | Srai a (UImm 5)
   | FNeg a
   | FAdd a a
   | FSub a a

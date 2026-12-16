@@ -4,13 +4,14 @@ import Control.Monad (guard)
 import Data.ByteString (toStrict)
 import Data.ByteString.Lazy.Char8 qualified as BS
 import Data.ByteString.Short (toShort)
+import Data.Int (Int32)
 import Frontend.SrcSpan (Located (..), SrcSpan)
 import Name (Symbol)
 import Prelude hiding (span)
 
 data Token
   = TIdent BS.ByteString
-  | TInt Int
+  | TInt Int32
   | TFloat Float
   | TBool Bool
   | TLet
@@ -58,7 +59,7 @@ identOf :: Token -> Maybe Symbol
 identOf (TIdent ident) = Just . toShort . toStrict $ ident
 identOf _ = Nothing
 
-intOf :: Token -> Maybe Int
+intOf :: Token -> Maybe Int32
 intOf (TInt int) = Just int
 intOf _ = Nothing
 

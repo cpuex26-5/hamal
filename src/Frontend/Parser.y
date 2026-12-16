@@ -2,15 +2,18 @@
 module Frontend.Parser (parse) where
 
 import Basic
-import Control.Comonad (extract)
+import Control.Comonad
 import Control.Comonad.Cofree
 import Data.Bits
 import Data.Foldable1
+import Data.Int
+import Data.Maybe
 import Data.List.NonEmpty
 import Frontend.Lexer
 import Frontend.SrcSpan
 import Frontend.Syntax
 import Frontend.Token
+import Imm
 import Name
 }
 
@@ -147,12 +150,12 @@ pattern :: { [Symbol] }
 binder :: Symbol -> Binder Symbol ()
 binder name = Binder { name, ty = () }
 
-pseudoMul, pseudoDiv :: Parsed -> Int -> PrimOp Parsed
+pseudoMul, pseudoDiv :: Parsed -> Int32 -> PrimOp Parsed
 pseudoMul e n
-  | n > 0 && n .&. (n - 1) == 0 = Slli e (countTrailingZeros n)
+  | n > 0 && n .&. (n - 1) == 0 = Slli e (fromMaybe (error "Parse error: too big shamt") (uimm (countTrailingZeros n)))
   | otherwise = error "Parse error: the right hand side of '*' must be a literal which is some power of two."
 pseudoDiv e n
-  | n > 0 && n .&. (n - 1) == 0 = Srai e (countTrailingZeros n)
+  | n > 0 && n .&. (n - 1) == 0 = Srai e (fromMaybe (error "Parse error: too big shamt") (uimm (countTrailingZeros n)))
   | otherwise = error "Parse error: the right hand side of '/' must be a literal which is some power of two."
 
 parseError :: Located Token -> Alex a

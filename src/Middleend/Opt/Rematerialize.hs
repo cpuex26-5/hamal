@@ -3,6 +3,7 @@ module Middleend.Opt.Rematerialize (constRemat) where
 import Basic (Binder (..), FunBind (..))
 import Control.Monad (unless)
 import Data.Foldable (toList)
+import Data.Int (Int32)
 import Data.Map.Strict qualified as M
 import Data.Maybe (catMaybes)
 import Effectful (Eff, (:>))
@@ -12,7 +13,7 @@ import Middleend.KNormal (Exp (..), freeVars)
 import Name (Fresh, Id, refresh)
 import Type qualified as T
 
-data Value = VBool Bool | VInt Int | VFloat Float
+data Value = VBool Bool | VInt Int32 | VFloat Float
 
 type VEnv = M.Map Id Value
 

@@ -6,14 +6,16 @@ import Basic qualified as B
 import Data.Bool (bool)
 import Data.Foldable (for_, traverse_)
 import Data.Functor ((<&>))
+import Data.Int (Int32)
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
 import Data.Type.Equality ((:~:) (Refl))
+import Data.Word (Word32)
 import Effectful (Eff, (:>))
 import Effectful.Reader.Static (Reader, asks, local, runReader)
 import Effectful.State.Static.Local (State, get, modify, put, runState)
 import Effectful.Writer.Static.Local (Writer, execWriter, tell)
-import Imm (SImm (..), UImm, simm, slit, uimm, ulit)
+import Imm (SImm (..), simm, slit, uimm, ulit)
 import Middleend.Closure (Captured (..), Closure (..), freeVars)
 import Middleend.Closure qualified as C
 import Name (Fresh, Id, Label (..), Symbol, fresh)
@@ -21,9 +23,6 @@ import Type qualified as T
 
 wordOffset :: Int -> SImm 12
 wordOffset i = fromMaybe (error $ "unsupported(wordOffset): too many fields " <> show i) (simm (4 * i))
-
-shamtOf :: Int -> UImm 5
-shamtOf n = fromMaybe (error $ "unsupported(shamtOf): shift amount " <> show n) (uimm n)
 
 freshBlock :: (Fresh :> es) => Symbol -> Eff es BlockId
 freshBlock = fmap BlockId . fresh
@@ -155,7 +154,7 @@ vExp c k = \case
     local (M.union (M.fromList [(b.name, classOf b.ty) | b <- binders])) (vExp c k body)
   C.LetCls binder Closure {entry, actualFv} body -> do
     code <- fresh "code"
-    allocate binder.name (4 * length actualFv + 4)
+    allocate binder.name (4 * fromIntegral (length actualFv) + 4)
     emit $ Let (operand SGPR code) (La entry)
     emit $ Let Nothing (Store (Gpr code) (slit 0) binder.name)
     traverse_ (storeField binder.name) (zipWith (\fv offset -> (fv.name, classOf fv.ty, offset)) actualFv (wordOffset <$> [1 ..]))
@@ -171,7 +170,7 @@ vExp c k = \case
     emit $ Let (Just (Gpr code)) (Lw (slit 0) closure)
     yield c k (Call (Indirect code) (xargs <> [closure]) fargs)
 
-allocate :: (State Body :> es, Fresh :> es) => Id -> Int -> Eff es ()
+allocate :: (State Body :> es, Fresh :> es) => Id -> Int32 -> Eff es ()
 allocate dst size = case uimm size of
   Just imm -> emit $ Let (Just (Gpr dst)) (Alloc imm)
   Nothing -> do
@@ -194,8 +193,8 @@ vPrimOp c k = \case
   B.Neg b | Refl <- expect c SGPR -> yield c k (Neg b)
   B.Add lhs rhs | Refl <- expect c SGPR -> yield c k (Add lhs rhs)
   B.Sub lhs rhs | Refl <- expect c SGPR -> yield c k (Sub lhs rhs)
-  B.Slli n shamt | Refl <- expect c SGPR -> yield c k (Slli n (shamtOf shamt))
-  B.Srai n shamt | Refl <- expect c SGPR -> yield c k (Srai n (shamtOf shamt))
+  B.Slli n shamt | Refl <- expect c SGPR -> yield c k (Slli n shamt)
+  B.Srai n shamt | Refl <- expect c SGPR -> yield c k (Srai n shamt)
   B.FNeg f | Refl <- expect c SFPR -> yield c k (FNeg f)
   B.FAdd lhs rhs | Refl <- expect c SFPR -> yield c k (FAdd lhs rhs)
   B.FSub lhs rhs | Refl <- expect c SFPR -> yield c k (FSub lhs rhs)
@@ -209,12 +208,12 @@ vPrimOp c k = \case
       Eq -> via Seqz (Xor lhs rhs)
       Neq -> via Snez (Xor lhs rhs)
       Lt -> yield c k (Slt lhs rhs)
-      Le -> via (`Xori` (slit 1)) (Slt rhs lhs)
+      Le -> via (`Xori` slit 1) (Slt rhs lhs)
       Gt -> yield c k (Slt rhs lhs)
-      Ge -> via (`Xori` (slit 1)) (Slt lhs rhs)
+      Ge -> via (`Xori` slit 1) (Slt lhs rhs)
     B.FCmp rel -> case rel of
       Eq -> yield c k (Feq lhs rhs)
-      Neq -> via (`Xori` (slit 1)) (Feq lhs rhs)
+      Neq -> via (`Xori` slit 1) (Feq lhs rhs)
       Lt -> yield c k (Flt lhs rhs)
       Le -> yield c k (Fle lhs rhs)
       Gt -> yield c k (Flt rhs lhs)
@@ -226,13 +225,13 @@ vPrimOp c k = \case
         yield c k (cont t)
   B.Tuple idents | Refl <- expect c SGPR -> withDst "tuple" k \tuple -> do
     asks @Statics (M.lookup tuple) >>= \case
-      Just (SImm static) -> emit $ Let (Just (Gpr tuple)) (Li (fromIntegral static))
-      Nothing -> allocate tuple (4 * length idents)
+      Just (SImm static) -> emit $ Let (Just (Gpr tuple)) (Li static)
+      Nothing -> allocate tuple (4 * fromIntegral (length idents))
     classes <- traverse classOfVar idents
     traverse_ (storeField tuple) (zip3 idents classes (wordOffset <$> [0 ..]))
   B.Array size initial | Refl <- expect c SGPR -> withDst "arr" k \arr -> do
     asks @Statics (M.lookup arr) >>= \case
-      Just (SImm addr) -> emit $ Let (Just (Gpr arr)) (Li (fromIntegral addr))
+      Just (SImm addr) -> emit $ Let (Just (Gpr arr)) (Li addr)
       Nothing -> do
         bytes <- fresh "bytes"
         emit $ Let (Just (Gpr bytes)) (Slli size (ulit 2))
@@ -278,7 +277,7 @@ vPrimOp c k = \case
       (_, SVoid) -> deliverUnit k
       (SVoid, _) -> error "coerce: unit has no bits"
   where
-    mmioBase = 0xffff0000
+    mmioBase = fromIntegral (0xffff0000 :: Word32)
 
 evalBody :: Eff (State Body : es) a -> Eff es a
 evalBody m =
@@ -304,7 +303,7 @@ vFunc C.FunDef {binder, params, captured, rhs} = case binder.ty of
         block entry (xparams <> self) fparams do
           traverse_ (loadField binder.name) (zip formalFv (wordOffset <$> [1 ..]))
           for_ statics \(name, SImm addr) ->
-            emit $ Let (Just (Gpr name)) (Li (fromIntegral addr))
+            emit $ Let (Just (Gpr name)) (Li addr)
           vExp cret Return rhs
     pure FunDef {label = Local binder.name, ret = cret, entry, blocks}
   _ -> error "unreachable(vFunc): rhs of FunDef is not a function."

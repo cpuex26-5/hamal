@@ -3,14 +3,16 @@ module Middleend.Opt.ConstFold (constFold) where
 import Basic (Binder (..), Cmp (..), PrimOp (..), compareOf)
 import Data.Bits (shiftL, shiftR, xor)
 import Data.Functor ((<&>))
+import Data.Int (Int32)
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
 import Effectful (Eff)
 import Effectful.Reader.Static (asks, local, runReader)
+import Imm (UImm (..))
 import Middleend.KNormal (Exp (..))
 import Name (Id)
 
-data Value = VBool Bool | VInt Int | VFloat Float
+data Value = VBool Bool | VInt Int32 | VFloat Float
 
 type Env = M.Map Id Value
 
@@ -57,7 +59,7 @@ asBool = \case
   VBool b -> Just b
   _ -> Nothing
 
-asInt :: Value -> Maybe Int
+asInt :: Value -> Maybe Int32
 asInt = \case
   VInt n -> Just n
   _ -> Nothing
@@ -74,8 +76,8 @@ evalOp = \case
   Neg i -> Int . negate <$> asInt i
   Add lhs rhs -> Int <$> liftA2 (+) (asInt lhs) (asInt rhs)
   Sub lhs rhs -> Int <$> liftA2 (-) (asInt lhs) (asInt rhs)
-  Slli i n -> Int . (`shiftL` n) <$> asInt i
-  Srai i n -> Int . (`shiftR` n) <$> asInt i
+  Slli i (UImm shamt) -> Int . (`shiftL` fromIntegral shamt) <$> asInt i
+  Srai i (UImm shamt) -> Int . (`shiftR` fromIntegral shamt) <$> asInt i
   FNeg f -> Float . negate <$> asFloat f
   FAdd lhs rhs -> Float <$> liftA2 (+) (asFloat lhs) (asFloat rhs)
   FSub lhs rhs -> Float <$> liftA2 (-) (asFloat lhs) (asFloat rhs)

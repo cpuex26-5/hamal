@@ -1,13 +1,14 @@
 module Affine (Affine (Affine), scale, var, constant) where
 
 import Data.Group (Abelian, Group (..))
+import Data.Int (Int32)
 import Data.Map.Merge.Strict qualified as MM
 import Data.Map.Strict qualified as M
 import Name (Id)
 
-data Affine = MkAffine (M.Map Id Int) Int
+data Affine = MkAffine (M.Map Id Int32) Int32
 
-pattern Affine :: [(Id, Int)] -> Int -> Affine
+pattern Affine :: [(Id, Int32)] -> Int32 -> Affine
 pattern Affine terms c <- MkAffine (M.toList -> terms) c
 
 {-# COMPLETE Affine #-}
@@ -26,11 +27,11 @@ instance Group Affine where
 
 instance Abelian Affine
 
-scale :: Int -> Affine -> Affine
+scale :: Int32 -> Affine -> Affine
 scale c (MkAffine t k) = MkAffine ((* c) <$> t) (c * k)
 
 var :: Id -> Affine
 var x = MkAffine (M.singleton x 1) 0
 
-constant :: Int -> Affine
+constant :: Int32 -> Affine
 constant = MkAffine M.empty

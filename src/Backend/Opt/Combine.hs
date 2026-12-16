@@ -5,8 +5,10 @@ import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program, R
 import Backend.Cfg (reversePostOrder)
 import Data.Bifunctor (first)
 import Data.Bits (countTrailingZeros, shiftR, xor, (.&.))
+import Data.Bool (bool)
 import Data.Foldable (traverse_)
 import Data.Group (invert, (~~))
+import Data.Int (Int32)
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
 import Effectful (Eff, (:>))
@@ -18,7 +20,7 @@ traverseBlocksWithRPO :: (Monad m) => (forall r. Block r x f -> m (Block r x' f'
 traverseBlocksWithRPO f FunDef {label, ret, entry, blocks} =
   FunDef label ret entry . M.fromList <$> traverse (\bid -> (bid,) <$> f (blocks M.! bid)) (reversePostOrder entry blocks)
 
-data Simple = Constant Int | Offset Id Int
+data Simple = Constant Int32 | Offset Id Int32
 
 affine :: Simple -> Affine
 affine = \case
@@ -55,27 +57,27 @@ combineStmt (Let dst inst) = do
   where
     lookupSimple env x = M.findWithDefault (Offset x 0) x env
     foldOffset env (SImm offset) base constr = case lookupSimple env base of
-      Constant n | Just imm <- simm (fromIntegral offset + n) -> do
+      Constant n | Just imm <- simm (offset + n) -> do
         zero <- fresh "zero"
         pure [Let (Just (Gpr zero)) (Li 0), Let dst (constr imm zero)]
-      Offset base' n | Just imm <- simm (fromIntegral offset + n) -> pure [Let dst (constr imm base')]
+      Offset base' n | Just imm <- simm (offset + n) -> pure [Let dst (constr imm base')]
       _ -> pure [Let dst inst]
 
 eval :: Inst GPR Simple f -> Maybe Affine
 eval = \case
   Mv (Gpr s) -> Just (affine s)
   Li n -> Just (constant n)
-  Addi s (SImm imm) -> Just (affine s <> constant (fromIntegral imm))
+  Addi s (SImm imm) -> Just (affine s <> constant imm)
   Add s t -> Just (affine s <> affine t)
   Sub s t -> Just (affine s ~~ affine t)
   Neg s -> Just (invert (affine s))
   Slli s (UImm shamt) -> Just (scale (2 ^ shamt) (affine s))
   Xor (Constant n) (Constant m) -> Just (constant (n `xor` m))
-  Xori (Constant n) (SImm imm) -> Just (constant (n `xor` fromIntegral imm))
+  Xori (Constant n) (SImm imm) -> Just (constant (n `xor` imm))
   Srai (Constant n) (UImm shamt) -> Just (constant (n `shiftR` fromIntegral shamt))
-  Slt (Constant n) (Constant m) -> Just (constant (fromEnum (n < m)))
-  Seqz (Constant n) -> Just (constant (fromEnum (n == 0)))
-  Snez (Constant n) -> Just (constant (fromEnum (n /= 0)))
+  Slt (Constant n) (Constant m) -> Just (constant (bool 0 1 (n < m)))
+  Seqz (Constant n) -> Just (constant (bool 0 1 (n == 0)))
+  Snez (Constant n) -> Just (constant (bool 0 1 (n /= 0)))
   _ -> Nothing
 
 materialize :: Affine -> Maybe (Inst GPR Id Id)

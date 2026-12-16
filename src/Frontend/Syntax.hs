@@ -4,6 +4,7 @@ import Basic (Binder, Cmp, FunBind, PrimOp)
 import Control.Comonad.Cofree (Cofree (..))
 import Data.Bifunctor.TH (deriveBifoldable, deriveBifunctor, deriveBitraversable)
 import Data.Functor.Classes (Show1)
+import Data.Int (Int32)
 import Frontend.SrcSpan (SrcSpan)
 import GHC.Generics (Generic1)
 import Generic.Data (Generically1 (..))
@@ -13,7 +14,7 @@ import Type (Type)
 data ExpF t r
   = Unit
   | Bool Bool
-  | Int Int
+  | Int Int32
   | Float Float
   | Var Symbol
   | PrimOp (PrimOp r)

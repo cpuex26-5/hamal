@@ -9,6 +9,7 @@ import Data.Bitraversable (Bitraversable (..))
 import Data.ByteString.Builder (string7)
 import Data.Char (toLower)
 import Data.Functor.Identity (Identity (runIdentity))
+import Data.Int (Int32)
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
 import Data.Type.Equality (TestEquality (..), (:~:) (..))
@@ -91,7 +92,7 @@ data Inst (c :: RegClass) x f where
   Alloc :: UImm 12 -> Inst GPR x f
   AllocDyn :: x -> Inst GPR x f
   -- GPR
-  Li :: Int -> Inst GPR x f
+  Li :: Int32 -> Inst GPR x f
   La :: Label -> Inst GPR x f
   Lw :: SImm 12 -> x -> Inst GPR x f
   Xor :: x -> x -> Inst GPR x f
@@ -136,7 +137,7 @@ data FunDef x f where
     FunDef x f
 
 data Program x f = Program
-  { heapBase :: Int
+  { heapBase :: Int32
   , fundefs :: [FunDef x f]
   , main :: FunDef x f
   }

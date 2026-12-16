@@ -4,6 +4,7 @@ import Basic (Binder (..), FunBind (..), PrimOp (..))
 import Control.Monad (forM)
 import Data.Bifunctor (Bifunctor (second), first)
 import Data.Functor (($>))
+import Data.Int (Int32)
 import Data.List (sortOn)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
@@ -31,7 +32,7 @@ instance Pretty Closure where
 data Exp
   = Unit
   | Bool Bool
-  | Int Int
+  | Int Int32
   | Float Float
   | Var Id
   | PrimOp (PrimOp Id)
@@ -84,8 +85,8 @@ instance Pretty FunDef where
             ]
 
 data Program = Program
-  { statics :: M.Map Id Int
-  , heapBase :: Int
+  { statics :: M.Map Id Int32
+  , heapBase :: Int32
   , fundefs :: [FunDef]
   , main :: Exp
   }
@@ -145,14 +146,14 @@ knownFuns statics kexp = S.map (.binder) $ fixpoint step top
           K.App fun args | isKnown fun -> S.fromList args
           K.App fun args -> S.fromList $ fun : args
 
-staticAlloc :: K.Exp -> (Int, M.Map Id Int)
+staticAlloc :: K.Exp -> (Int32, M.Map Id Int32)
 staticAlloc = second M.fromList . mapAccumL (\offset (ident, size) -> (offset + size, (ident, offset))) 0 . go M.empty
   where
     go consts = \case
       (K.Unit; K.Bool {}; K.Int {}; K.Float {}; K.Var {}; K.PrimOp {}; K.If {}; K.App {}) -> []
       K.Let binder (K.Int n) body -> go (M.insert binder.name n consts) body
       K.Let binder (K.PrimOp (Array size _)) body | Just n <- M.lookup size consts -> (binder.name, n * 4) : go consts body
-      K.Let binder (K.PrimOp (Tuple idents)) body -> (binder.name, length idents * 4) : go consts body
+      K.Let binder (K.PrimOp (Tuple idents)) body -> (binder.name, fromIntegral (length idents) * 4) : go consts body
       K.Let _ _ body -> go consts body
       K.LetRec _ body -> go consts body
       K.LetTuple _ _ body -> go consts body

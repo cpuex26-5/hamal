@@ -3,18 +3,12 @@
 {-# LANGUAGE FieldSelectors #-}
 {-# OPTIONS_GHC -Wno-missing-deriving-strategies -Wno-operator-whitespace -Wno-term-variable-capture #-}
 
-module Frontend.Lexer (
-  Alex,
-  AlexPosn (..),
-  alexGetInput,
-  alexError,
-  runAlex,
-  alexMonadScan,
-) where
+module Frontend.Lexer (Alex, AlexPosn (..), alexGetInput, alexError, runAlex, alexMonadScan) where
 
 import Control.Monad (void, when)
 import Data.ByteString.Lazy.Char8 qualified as BS
 import Data.Int (Int64)
+import Data.Bits (toIntegralSized)
 import Frontend.SrcSpan (Posn(..), SrcSpan(..), Located(..))
 import Frontend.Token (Token (..))
 import Numeric (readFloat)
@@ -134,12 +128,12 @@ tokIdent input@(_, _, str, _) len =
 tokInt :: AlexAction (Located Token)
 tokInt input@(_, _, str, _) len = do
   let digits = BS.take len str
-  int <- case BS.readInt digits of
-    Just (int, rest) | BS.null rest -> pure int
+  int32 <- case BS.readInt digits of
+    Just (int, rest) | BS.null rest, Just int32 <- toIntegralSized int -> pure int32
     _ -> alexError $ "Error: malformed or out-of-range integer literal " <> BS.unpack digits
   pure
     $ Located
-        { value = TInt int
+        { value = TInt int32
         , span = mkSpan input len
         }
 
