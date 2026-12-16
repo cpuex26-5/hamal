@@ -107,6 +107,7 @@ data Inst (c :: RegClass) x f where
   In :: x -> Inst GPR x f
   Out :: x -> x -> Inst Void x f
   -- FPR
+  FLi :: Float -> Inst FPR x f
   FLw :: Int -> x -> Inst FPR x f
   FAdd :: f -> f -> Inst FPR x f
   FNeg :: f -> Inst FPR x f
@@ -318,6 +319,7 @@ instance (Pretty x, Pretty f) => Pretty (Inst c x f) where
     Slt rs1 rs2 -> P.insn "slt" [pretty rs1, pretty rs2]
     Seqz rs -> P.insn "seqz" [pretty rs]
     Snez rs -> P.insn "snez" [pretty rs]
+    FLi imm -> P.insn "fli" [pretty imm]
     FLw offset base -> P.insn "flw" [P.mem offset base]
     FAdd rs1 rs2 -> P.insn "fadd" [pretty rs1, pretty rs2]
     FNeg rs -> P.insn "fneg" [pretty rs]

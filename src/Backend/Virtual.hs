@@ -13,7 +13,6 @@ import Effectful (Eff, (:>))
 import Effectful.Reader.Static (Reader, asks, local, runReader)
 import Effectful.State.Static.Local (State, get, modify, put, runState)
 import Effectful.Writer.Static.Local (Writer, execWriter, tell)
-import GHC.Float (castFloatToWord32)
 import Middleend.Closure (Captured (..), Closure (..), freeVars)
 import Middleend.Closure qualified as C
 import Name (Fresh, Id, Label (..), Symbol, fresh)
@@ -117,10 +116,7 @@ vExp c k = \case
   C.Unit | Refl <- expect c SVoid -> deliverUnit k
   C.Bool b | Refl <- expect c SGPR -> yield c k (Li (bool 0 1 b))
   C.Int n | Refl <- expect c SGPR -> yield c k (Li n)
-  C.Float f | Refl <- expect c SFPR -> do
-    bits <- fresh "bits"
-    emit $ Let (Just (Gpr bits)) (Li (fromIntegral (castFloatToWord32 f)))
-    yield c k (FloatOfBits bits)
+  C.Float f | Refl <- expect c SFPR -> yield c k (FLi f)
   C.Var name -> case c of
     SVoid -> deliverUnit k
     SGPR -> deliver k (Gpr name)

@@ -5,6 +5,7 @@ import Backend.Cfg (reversePostOrder)
 import Basic (Rel (..))
 import Buildable (Buildable (build))
 import Control.Monad (unless)
+import Data.Bits (shiftR, (.&.))
 import Data.Bool (bool)
 import Data.ByteString.Builder qualified as BB
 import Data.Containers.ListUtils (nubOrd)
@@ -15,6 +16,7 @@ import Data.Maybe (fromMaybe)
 import Effectful (Eff, (:>))
 import Effectful.Reader.Static (Reader, ask, asks, runReader)
 import Effectful.Writer.Static.Local (Writer, execWriter, tell)
+import GHC.Float (castFloatToWord32)
 import Name (Id, Label (..))
 
 blockLabel :: BlockId -> Label
@@ -138,6 +140,12 @@ emitInst rdM = \case
     Fpr f -> emitI "fsw" [build f, memFormat offset addr]
   Call (Direct label) _ _ -> emitI "call" [build label]
   Call (Indirect code) _ _ -> emitI "jalr" [build Ra, memFormat 0 code]
+  FLi imm -> for_ rdM \rd -> do
+    let flhi = castFloatToWord32 imm .&. 0x00000FFF
+        flui = castFloatToWord32 imm `shiftR` 12
+    emitI "flui" [build rd, BB.intDec (fromIntegral flui)]
+    unless (flhi == 0) $ emitI "flhi" [build rd, build rd, BB.intDec (fromIntegral flhi)]
+  FLw offset addr -> for_ rdM \rd -> emitI "flw" [build rd, memFormat offset addr]
   FNeg rs -> for_ rdM \rd -> emitI "fneg.s" [build rd, build rs]
   FAdd lhs rhs -> for_ rdM \rd -> emitI "fadd.s" [build rd, build lhs, build rhs]
   FSub lhs rhs -> for_ rdM \rd -> emitI "fsub.s" [build rd, build lhs, build rhs]
@@ -149,7 +157,6 @@ emitInst rdM = \case
   FSqrt rs -> for_ rdM \rd -> emitI "fsqrt.s" [build rd, build rs]
   FAbs rs -> for_ rdM \rd -> emitI "fabs.s" [build rd, build rs]
   Floor rs -> for_ rdM \rd -> emitI "floor" [build rd, build rs]
-  FLw offset addr -> for_ rdM \rd -> emitI "flw" [build rd, memFormat offset addr]
   FloatOfInt rs -> for_ rdM \rd -> emitI "fcvt.s.w" [build rd, build rs]
   IntOfFloat rs -> for_ rdM \rd -> emitI "fcvt.w.s" [build rd, build rs]
   FloatOfBits rs -> for_ rdM \rd -> emitI "fmv.w.x" [build rd, build rs]
