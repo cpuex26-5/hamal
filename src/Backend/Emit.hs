@@ -17,6 +17,7 @@ import Effectful (Eff, (:>))
 import Effectful.Reader.Static (Reader, ask, asks, runReader)
 import Effectful.Writer.Static.Local (Writer, execWriter, tell)
 import GHC.Float (castFloatToWord32)
+import Imm (SImm (..), UImm (..))
 import Name (Id, Label (..))
 
 blockLabel :: BlockId -> Label
@@ -125,19 +126,19 @@ emitInst rdM = \case
     Fpr f -> for_ rdM \rd -> unless (rs == rd) $ emitI "fmv.s" [build rd, build f]
   Neg rs -> for_ rdM \rd -> emitI "sub" [build rd, build Zero, build rs]
   Add rs1 rs2 -> for_ rdM \rd -> emitI "add" [build rd, build rs1, build rs2]
-  Addi rs1 imm -> for_ rdM \rd -> emitI "addi" [build rd, build rs1, BB.intDec imm]
+  Addi rs1 imm -> for_ rdM \rd -> emitI "addi" [build rd, build rs1, build imm]
   Xor rs1 rs2 -> for_ rdM \rd -> emitI "xor" [build rd, build rs1, build rs2]
-  Xori rs1 imm -> for_ rdM \rd -> emitI "xori" [build rd, build rs1, BB.intDec imm]
+  Xori rs1 imm -> for_ rdM \rd -> emitI "xori" [build rd, build rs1, build imm]
   Sub rs1 rs2 -> for_ rdM \rd -> emitI "sub" [build rd, build rs1, build rs2]
-  Slli rs imm -> for_ rdM \rd -> emitI "slli" [build rd, build rs, BB.intDec imm]
-  Srai rs imm -> for_ rdM \rd -> emitI "srai" [build rd, build rs, BB.intDec imm]
+  Slli rs imm -> for_ rdM \rd -> emitI "slli" [build rd, build rs, build imm]
+  Srai rs imm -> for_ rdM \rd -> emitI "srai" [build rd, build rs, build imm]
   Slt rs1 rs2 -> for_ rdM \rd -> emitI "slt" [build rd, build rs1, build rs2]
   Seqz rs -> for_ rdM \rd -> emitI "sltiu" [build rd, build rs, BB.intDec 1]
   Snez rs -> for_ rdM \rd -> emitI "sltu" [build rd, build Zero, build rs]
-  Lw offset rs -> for_ rdM \rd -> emitI "lw" [build rd, memFormat offset rs]
-  Store rs offset addr -> case rs of
-    Gpr x -> emitI "sw" [build x, memFormat offset addr]
-    Fpr f -> emitI "fsw" [build f, memFormat offset addr]
+  Lw (SImm offset) rs -> for_ rdM \rd -> emitI "lw" [build rd, memFormat (fromIntegral offset) rs]
+  Store rs (SImm offset) addr -> case rs of
+    Gpr x -> emitI "sw" [build x, memFormat (fromIntegral offset) addr]
+    Fpr f -> emitI "fsw" [build f, memFormat (fromIntegral offset) addr]
   Call (Direct label) _ _ -> emitI "call" [build label]
   Call (Indirect code) _ _ -> emitI "jalr" [build Ra, memFormat 0 code]
   FLi imm -> for_ rdM \rd -> do
@@ -145,7 +146,7 @@ emitInst rdM = \case
         flui = castFloatToWord32 imm `shiftR` 12
     emitI "flui" [build rd, BB.intDec (fromIntegral flui)]
     unless (flhi == 0) $ emitI "flhi" [build rd, build rd, BB.intDec (fromIntegral flhi)]
-  FLw offset addr -> for_ rdM \rd -> emitI "flw" [build rd, memFormat offset addr]
+  FLw (SImm offset) addr -> for_ rdM \rd -> emitI "flw" [build rd, memFormat (fromIntegral offset) addr]
   FNeg rs -> for_ rdM \rd -> emitI "fneg.s" [build rd, build rs]
   FAdd lhs rhs -> for_ rdM \rd -> emitI "fadd.s" [build rd, build lhs, build rhs]
   FSub lhs rhs -> for_ rdM \rd -> emitI "fsub.s" [build rd, build lhs, build rhs]
@@ -163,9 +164,9 @@ emitInst rdM = \case
   BitsOfFloat rs -> for_ rdM \rd -> emitI "fmv.x.w" [build rd, build rs]
   In base -> emitI "lw" [build (fromMaybe (Gpr Zero) rdM), memFormat 4 base]
   Out base rs -> emitI "sw" [build rs, memFormat 0 base]
-  Alloc size -> do
-    emitI "addi" [build regHp, build regHp, BB.intDec size]
-    for_ rdM \rd -> emitI "addi" [build rd, build regHp, BB.intDec (-size)]
+  Alloc (UImm size) -> do
+    emitI "addi" [build regHp, build regHp, BB.int32Dec size]
+    for_ rdM \rd -> emitI "addi" [build rd, build regHp, BB.int32Dec (-size)]
   AllocDyn rs -> do
     emitI "add" [build regHp, build regHp, build rs]
     for_ rdM \rd -> emitI "sub" [build rd, build regHp, build rs]

@@ -11,6 +11,7 @@ import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
 import Effectful (Eff, (:>))
 import Effectful.State.Static.Local (State, evalState, get, modify)
+import Imm (SImm (..), UImm (..), simm, uimm)
 import Name (Fresh, Id, fresh)
 
 traverseBlocksWithRPO :: (Monad m) => (forall r. Block r x f -> m (Block r x' f')) -> FunDef x f -> m (FunDef x' f')
@@ -53,24 +54,25 @@ combineStmt (Let dst inst) = do
     _ -> pure [Let dst inst]
   where
     lookupSimple env x = M.findWithDefault (Offset x 0) x env
-    foldOffset env offset base constr = case lookupSimple env base of
-      Constant n -> do
+    foldOffset env (SImm offset) base constr = case lookupSimple env base of
+      Constant n | Just imm <- simm (fromIntegral offset + n) -> do
         zero <- fresh "zero"
-        pure [Let (Just (Gpr zero)) (Li 0), Let dst (constr (offset + n) zero)]
-      Offset base' n -> pure [Let dst (constr (offset + n) base')]
+        pure [Let (Just (Gpr zero)) (Li 0), Let dst (constr imm zero)]
+      Offset base' n | Just imm <- simm (fromIntegral offset + n) -> pure [Let dst (constr imm base')]
+      _ -> pure [Let dst inst]
 
 eval :: Inst GPR Simple f -> Maybe Affine
 eval = \case
   Mv (Gpr s) -> Just (affine s)
   Li n -> Just (constant n)
-  Addi s n -> Just (affine s <> constant n)
+  Addi s (SImm imm) -> Just (affine s <> constant (fromIntegral imm))
   Add s t -> Just (affine s <> affine t)
   Sub s t -> Just (affine s ~~ affine t)
   Neg s -> Just (invert (affine s))
-  Slli s shamt -> Just (scale (2 ^ shamt) (affine s))
+  Slli s (UImm shamt) -> Just (scale (2 ^ shamt) (affine s))
   Xor (Constant n) (Constant m) -> Just (constant (n `xor` m))
-  Xori (Constant n) imm -> Just (constant (n `xor` imm))
-  Srai (Constant n) shamt -> Just (constant (n `shiftR` shamt))
+  Xori (Constant n) (SImm imm) -> Just (constant (n `xor` fromIntegral imm))
+  Srai (Constant n) (UImm shamt) -> Just (constant (n `shiftR` fromIntegral shamt))
   Slt (Constant n) (Constant m) -> Just (constant (fromEnum (n < m)))
   Seqz (Constant n) -> Just (constant (fromEnum (n == 0)))
   Snez (Constant n) -> Just (constant (fromEnum (n /= 0)))
@@ -80,14 +82,13 @@ materialize :: Affine -> Maybe (Inst GPR Id Id)
 materialize = \case
   Affine [] c -> pure $ Li c
   Affine [(x, 1)] 0 -> pure $ Mv (Gpr x)
-  Affine [(x, 1)] n | fitsImm n -> pure $ Addi x n -- TODO: adhoc
+  Affine [(x, 1)] (simm -> Just imm) -> pure $ Addi x imm
   Affine [(x, 1), (y, 1)] 0 -> pure $ Add x y
   Affine [(x, 1), (y, -1)] 0 -> pure $ Sub x y
   Affine [(x, -1)] 0 -> pure $ Neg x
   Affine [(x, log2 -> Just shamt)] 0 -> pure $ Slli x shamt
   _ -> Nothing
   where
-    fitsImm n = -2048 <= n && n < 2048
     log2 n
-      | n > 0, n .&. (n - 1) == 0 = Just (countTrailingZeros n)
+      | n > 0, n .&. (n - 1) == 0 = uimm (countTrailingZeros n)
       | otherwise = Nothing

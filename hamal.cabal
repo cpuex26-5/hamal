@@ -76,6 +76,7 @@ library
     Frontend.Token
     Frontend.Typing
     Hamal
+    Imm
     Lint
     Log
     Middleend.Closure

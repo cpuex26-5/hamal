@@ -3,6 +3,7 @@ module Backend.Opt.FuseCmpBranch (fuseCmpBranch) where
 import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program, RegClass (..), Stmt (..), Terminator (..), mapBlocks, mapFunDefs)
 import Basic (Rel (..), negateRel)
 import Data.Map.Strict qualified as M
+import Imm (SImm (..))
 import Name (Id)
 
 fuseCmpBranch :: Program Id Id -> Program Id Id
@@ -34,6 +35,6 @@ foldTerm defs term = case term of
         Feq lhs rhs -> Just (Cmp Eq (Fpr lhs) (Fpr rhs))
         Flt lhs rhs -> Just (Cmp Lt (Fpr lhs) (Fpr rhs))
         Fle lhs rhs -> Just (Cmp Le (Fpr lhs) (Fpr rhs))
-        Xori c 1 -> negateCmp <$> cmpOf c
+        Xori c (SImm 1) -> negateCmp <$> cmpOf c
         _ -> Nothing
     negateCmp (Cmp rel lhs rhs) = Cmp (negateRel rel) lhs rhs

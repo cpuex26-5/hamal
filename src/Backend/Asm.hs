@@ -12,6 +12,7 @@ import Data.Functor.Identity (Identity (runIdentity))
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
 import Data.Type.Equality (TestEquality (..), (:~:) (..))
+import Imm (SImm, UImm)
 import Name (Id, Label)
 import Pretty qualified as P
 import Prettyprinter (Doc, Pretty (..), align, brackets, nest, tupled, (<+>))
@@ -83,24 +84,24 @@ data Terminator (r :: RegClass) x f where
 data Inst (c :: RegClass) x f where
   -- Common
   Mv :: Operand c x f -> Inst c x f
-  Store :: Operand c x f -> Int -> x -> Inst Void x f
+  Store :: Operand c x f -> SImm 12 -> x -> Inst Void x f
   Call :: Callee x -> [x] -> [f] -> Inst c x f
   Spill :: Slot -> Operand c x f -> Inst Void x f
   Reload :: Slot -> Inst c x f
-  Alloc :: Int -> Inst GPR x f
+  Alloc :: UImm 12 -> Inst GPR x f
   AllocDyn :: x -> Inst GPR x f
   -- GPR
   Li :: Int -> Inst GPR x f
   La :: Label -> Inst GPR x f
-  Lw :: Int -> x -> Inst GPR x f
+  Lw :: SImm 12 -> x -> Inst GPR x f
   Xor :: x -> x -> Inst GPR x f
-  Xori :: x -> Int -> Inst GPR x f
+  Xori :: x -> SImm 12 -> Inst GPR x f
   Neg :: x -> Inst GPR x f
   Add :: x -> x -> Inst GPR x f
-  Addi :: x -> Int -> Inst GPR x f
+  Addi :: x -> SImm 12 -> Inst GPR x f
   Sub :: x -> x -> Inst GPR x f
-  Slli :: x -> Int -> Inst GPR x f
-  Srai :: x -> Int -> Inst GPR x f
+  Slli :: x -> UImm 5 -> Inst GPR x f
+  Srai :: x -> UImm 5 -> Inst GPR x f
   Slt :: x -> x -> Inst GPR x f
   Seqz :: x -> Inst GPR x f
   Snez :: x -> Inst GPR x f
@@ -108,7 +109,7 @@ data Inst (c :: RegClass) x f where
   Out :: x -> x -> Inst Void x f
   -- FPR
   FLi :: Float -> Inst FPR x f
-  FLw :: Int -> x -> Inst FPR x f
+  FLw :: SImm 12 -> x -> Inst FPR x f
   FAdd :: f -> f -> Inst FPR x f
   FNeg :: f -> Inst FPR x f
   FSub :: f -> f -> Inst FPR x f
