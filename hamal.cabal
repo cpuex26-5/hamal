@@ -50,6 +50,7 @@ library
   -- cabal-gild: discover src
   exposed-modules:
     -- Backend.Color
+    Affine
     Backend.Abi
     Backend.Asm
     Backend.Cfg
@@ -58,8 +59,8 @@ library
     Backend.Lint.Asm
     Backend.Lint.Color
     Backend.Liveness
+    Backend.Opt.Combine
     Backend.Opt.DDE
-    Backend.Opt.FoldMemOffset
     Backend.Opt.FuseCmpBranch
     Backend.ParallelMove
     Backend.Spill
@@ -106,6 +107,7 @@ library
     effectful-core,
     free,
     generic-data,
+    groups,
     prettyprinter,
     transformers,
 

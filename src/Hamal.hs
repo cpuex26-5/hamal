@@ -5,8 +5,8 @@ import Backend.Color (color)
 import Backend.Emit (emit)
 import Backend.Lint.Asm (consistentNextUse, liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
 import Backend.Lint.Color (callingConvention, consistentAssignment)
+import Backend.Opt.Combine (combine)
 import Backend.Opt.DDE (deadDefElim)
-import Backend.Opt.FoldMemOffset (foldMemOffset)
 import Backend.Opt.FuseCmpBranch (fuseCmpBranch)
 import Backend.Spill (spill)
 import Backend.Virtual (virtualify)
@@ -57,8 +57,8 @@ data Stage a where
   MOptimized :: Stage K.Exp
   Closure :: Stage C.Program
   Virtual :: Stage (A.Program Id Id)
-  FoldOffset :: Stage (A.Program Id Id)
   FuseBranch :: Stage (A.Program Id Id)
+  Combine :: Stage (A.Program Id Id)
   DDE :: Stage (A.Program Id Id)
   BOptimized :: Stage (A.Program Id Id)
   Spill :: Stage (A.Program Id Id)
@@ -81,8 +81,8 @@ stageName = \case
   MOptimized -> "middle-optimized"
   Closure -> "closure"
   Virtual -> "virtual"
-  FoldOffset {} -> "foldoffset"
   FuseBranch {} -> "fusebranch"
+  Combine {} -> "combine"
   DDE {} -> "dde"
   BOptimized -> "back-optimized"
   Spill -> "spill"
@@ -122,8 +122,8 @@ invariants = \case
   MOptimized -> kInvariants
   Closure -> cInvariants
   Virtual -> bInvariants
-  FoldOffset -> bInvariants
   FuseBranch -> bInvariants
+  Combine -> bInvariants
   DDE -> bInvariants
   BOptimized -> bInvariants
   Spill -> bInvariants
@@ -186,7 +186,7 @@ compile enableLint iterLimit inlineLimit input = runFresh do
     bOptimize virtual = foldM (\e (stg, pass) -> stage stg (pass e)) virtual passes
       where
         passes =
-          [ (FoldOffset, pure . foldMemOffset)
-          , (FuseBranch, pure . fuseCmpBranch)
+          [ (FuseBranch, pure . fuseCmpBranch)
+          , (Combine, combine)
           , (DDE, pure . deadDefElim)
           ]

@@ -47,8 +47,8 @@ dumpName s = maybe name (\i -> name <> "-" <> show i) (iteration s) <.> "txt"
       MOptimized -> Nothing
       Closure -> Nothing
       Virtual -> Nothing
-      FoldOffset -> Nothing
       FuseBranch -> Nothing
+      Combine -> Nothing
       DDE -> Nothing
       BOptimized -> Nothing
       Spill -> Nothing
@@ -72,8 +72,8 @@ runInspect opts = interpret_ \(Inspect s x) ->
     MOptimized -> pCustom h x
     Closure -> pCustom h x
     Virtual -> pCustom h x
-    FoldOffset -> pCustom h x
     FuseBranch -> pCustom h x
+    Combine -> pCustom h x
     DDE -> pCustom h x
     BOptimized -> pCustom h x
     Spill -> pCustom h x
