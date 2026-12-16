@@ -1,4 +1,4 @@
-module Backend.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..), expect, unwrapOp, operands) where
+module Backend.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..), expect, unwrapOp, operands, traverseFunDefs, mapFunDefs, traverseBlocks, mapBlocks) where
 
 import Basic (Rel)
 import Buildable (Buildable (..))
@@ -8,6 +8,7 @@ import Data.Bifunctor.TH (deriveBifoldable, deriveBifunctor, deriveBitraversable
 import Data.Bitraversable (Bitraversable (..))
 import Data.ByteString.Builder (string7)
 import Data.Char (toLower)
+import Data.Functor.Identity (Identity (runIdentity))
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
 import Data.Type.Equality (TestEquality (..), (:~:) (..))
@@ -138,6 +139,18 @@ data Program x f = Program
   , main :: FunDef x f
   }
   deriving stock (Show)
+
+traverseFunDefs :: (Monad m) => (FunDef x f -> m (FunDef x' f')) -> Program x f -> m (Program x' f')
+traverseFunDefs f Program {heapBase, fundefs, main} = Program heapBase <$> traverse f fundefs <*> f main
+
+mapFunDefs :: (FunDef x f -> FunDef x' f') -> Program x f -> Program x' f'
+mapFunDefs f = runIdentity . traverseFunDefs (pure . f)
+
+traverseBlocks :: (Monad m) => (forall r. Block r x f -> m (Block r x' f')) -> FunDef x f -> m (FunDef x' f')
+traverseBlocks f FunDef {label, ret, entry, blocks} = FunDef label ret entry <$> traverse f blocks
+
+mapBlocks :: (forall r. Block r x f -> Block r x' f') -> FunDef x f -> FunDef x' f'
+mapBlocks f = runIdentity . traverseBlocks (pure . f)
 
 data XReg
   = Zero

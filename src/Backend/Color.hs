@@ -1,7 +1,7 @@
 module Backend.Color (color) where
 
 import Backend.Abi (Abi (..), fabi, xabi)
-import Backend.Asm (Block (..), Callee, FReg, FunDef (..), Inst (..), Operand (..), Program (..), Stmt (..), Terminator (..), XReg (..))
+import Backend.Asm (Block (..), Callee, FReg, FunDef (..), Inst (..), Operand (..), Program, Stmt (..), Terminator (..), XReg (..), mapBlocks, mapFunDefs)
 import Backend.Cfg (reversePostOrder)
 import Backend.Liveness (NextUse (..), Occ (..), annotate, liveIns)
 import Backend.ParallelMove (sequentialize)
@@ -22,7 +22,7 @@ data Coloring = Coloring {xcol :: M.Map Id XReg, fcol :: M.Map Id FReg}
   deriving (Semigroup, Monoid) via Generically Coloring
 
 color :: Program Id Id -> Program (Id, XReg) (Id, FReg)
-color Program {heapBase, fundefs, main} = Program heapBase (colorFun <$> fundefs) (colorFun main)
+color = mapFunDefs colorFun
 
 colorFun :: FunDef Id Id -> FunDef (Id, XReg) (Id, FReg)
 colorFun fun = rewrite (assign (annotate fun)) fun
@@ -87,7 +87,7 @@ each :: (Bifoldable p) => (forall r. (Ord r) => Occ -> Bank r -> Bank r) -> p Oc
 each f p banks = bifoldr (first . f) (second . f) banks p
 
 rewrite :: Coloring -> FunDef Id Id -> FunDef (Id, XReg) (Id, FReg)
-rewrite Coloring {xcol, fcol} FunDef {label, ret, entry, blocks} = FunDef label ret entry (M.map rewriteBlock blocks)
+rewrite Coloring {xcol, fcol} fundef@FunDef {blocks} = mapBlocks rewriteBlock fundef
   where
     xlook v = (v, xcol M.! v)
     flook v = (v, fcol M.! v)
@@ -102,6 +102,7 @@ rewrite Coloring {xcol, fcol} FunDef {label, ret, entry, blocks} = FunDef label 
         fs = atArgs fabi fargs
         callee' = (,xabi.args !! length xargs) <$> callee
 
+    rewriteBlock :: Block r Id Id -> Block r (Id, XReg) (Id, FReg)
     rewriteBlock Block {xparams, fparams, body, term} = Block xparams' fparams' (body' <> pre) term'
       where
         xparams' = xlook <$> xparams
@@ -109,12 +110,14 @@ rewrite Coloring {xcol, fcol} FunDef {label, ret, entry, blocks} = FunDef label 
         body' = concatMap rewriteStmt body
         (pre, term') = rewriteTerm term
 
+    rewriteStmt :: Stmt Id Id -> [Stmt (Id, XReg) (Id, FReg)]
     rewriteStmt (Let dst inst) = case inst of
       Call callee xargs fargs ->
         let (pre, call) = invoke Call callee xargs fargs
          in pre <> [Let (look <$> dst) call]
       _ -> [Let (look <$> dst) (look inst)]
 
+    rewriteTerm :: Terminator r Id Id -> ([Stmt (Id, XReg) (Id, FReg)], Terminator r (Id, XReg) (Id, FReg))
     rewriteTerm = \case
       Jump j xargs fargs ->
         let xs = [(xa, xcol M.! xp) | (xp, xa) <- zip xparams xargs]

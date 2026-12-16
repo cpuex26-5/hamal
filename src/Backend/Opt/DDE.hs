@@ -1,6 +1,6 @@
 module Backend.Opt.DDE (deadDefElim) where
 
-import Backend.Asm (Block (..), FunDef (..), Inst (..), Program (..), Stmt (..), Terminator (..), unwrapOp)
+import Backend.Asm (Block (..), FunDef (..), Inst (..), Program, Stmt (..), Terminator (..), mapBlocks, mapFunDefs, unwrapOp)
 import Data.Bifoldable (biList)
 import Data.Foldable (Foldable (toList))
 import Data.Map.Strict qualified as M
@@ -19,11 +19,12 @@ hasEffect = \case
   _ -> False
 
 deadDefElim :: Program Id Id -> Program Id Id
-deadDefElim Program {heapBase, fundefs, main} = Program heapBase (deadDefElimF <$> fundefs) (deadDefElimF main)
+deadDefElim = mapFunDefs deadDefElimF
 
 deadDefElimF :: FunDef Id Id -> FunDef Id Id
-deadDefElimF FunDef {label, ret, entry, blocks} = FunDef label ret entry (M.map elim blocks)
+deadDefElimF fundef@FunDef {blocks} = mapBlocks elim fundef
   where
+    elim :: Block r Id Id -> Block r Id Id
     elim block =
       block
         { body =

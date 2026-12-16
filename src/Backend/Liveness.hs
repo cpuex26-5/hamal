@@ -1,6 +1,6 @@
 module Backend.Liveness (NextUse (..), Occ (..), liveIns, liveOut, annotateBlock, annotate, nextUseIns) where
 
-import Backend.Asm (Block (..), BlockId, FunDef (..), Stmt (..), unwrapOp)
+import Backend.Asm (Block (..), BlockId, FunDef (..), Stmt (..), mapBlocks, unwrapOp)
 import Backend.Cfg (defsOf, successors, upwardExposed)
 import Data.Bifoldable (biList)
 import Data.Bifunctor (bimap)
@@ -35,10 +35,9 @@ liveOut :: (Ord v) => M.Map BlockId (S.Set v) -> Block c x f -> S.Set v
 liveOut lins block = foldMap (lins M.!) (successors block)
 
 annotate :: FunDef Id Id -> FunDef Occ Occ
-annotate FunDef {label, ret, entry, blocks} = FunDef label ret entry blocks'
+annotate fundef@FunDef {blocks} = mapBlocks (\block -> annotateBlock (liveOut lins block) block) fundef
   where
     lins = liveIns blocks
-    blocks' = M.map (\block -> annotateBlock (liveOut lins block) block) blocks
 
 annotateBlock :: S.Set Id -> Block c Id Id -> Block c Occ Occ
 annotateBlock lout = snd . scan lout

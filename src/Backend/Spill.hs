@@ -1,7 +1,7 @@
 module Backend.Spill (spill) where
 
 import Backend.Abi (Abi (..), fabi, xabi)
-import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), operands, unwrapOp)
+import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), operands, traverseFunDefs, unwrapOp)
 import Backend.Cfg (predecessors, reversePostOrder)
 import Backend.Liveness (NextUse (..), Occ (..), annotate, nextUseIns)
 import Control.Monad (guard)
@@ -17,7 +17,7 @@ import Effectful.State.Static.Local (State, evalState, get, gets, modify)
 import Name (Fresh, Id, refresh)
 
 spill :: (Fresh :> es) => Program Id Id -> Eff es (Program Id Id)
-spill Program {heapBase, fundefs, main} = Program heapBase <$> traverse spillFun fundefs <*> spillFun main
+spill = traverseFunDefs spillFun
 
 spillFun :: (Fresh :> es) => FunDef Id Id -> Eff es (FunDef Id Id)
 spillFun fb = case annotate fb of
