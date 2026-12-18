@@ -1,4 +1,4 @@
-module Middleend.Lint.KNormal (assocNormal, betaNormal, uniqueBinding, wellScoped) where
+module Middleend.Lint.KNormal (assocNormal, betaNormal, uniqueBinding, wellScoped, joinScoped) where
 
 import Basic (Binder (..))
 import Data.Foldable (toList)
@@ -49,3 +49,23 @@ wellScoped = go S.empty
       LetRec FunBind {name, params, rhs} body -> go (S.fromList (name : ((.name) <$> params)) <> env) rhs <> go (S.insert name env) body
       LetJoin FunBind {name, params, rhs} body -> go (S.fromList (name : ((.name) <$> params)) <> env) rhs <> go (S.insert name env) body
       LetTuple binders rhs body -> unbound env rhs <> go (S.fromList [name | Binder {name} <- binders] <> env) body
+
+joinScoped :: Lint Exp
+joinScoped = go S.empty
+  where
+    go joins = \case
+      (Unit; Bool {}; Int {}; Float {}) -> []
+      Var x -> asValue [x]
+      PrimOp op -> asValue (toList op)
+      App fun args -> asValue (fun : args)
+      jump@(Jump join args) -> asValue args <> [Violation "jump out of scope" jump | join `S.notMember` joins]
+      If cnd thn els -> asValue [cnd] <> go joins thn <> go joins els
+      Let _ rhs body -> go joins rhs <> go joins body
+      LetRec FunBind {rhs} body -> go S.empty rhs <> go joins body
+      LetJoin FunBind {name, rhs} body ->
+        go joins' rhs <> go joins' body
+        where
+          joins' = S.insert name joins
+      LetTuple _ x body -> asValue [x] <> go joins body
+      where
+        asValue xs = [Violation "join as value" x | x <- xs, x `S.member` joins]

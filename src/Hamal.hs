@@ -29,7 +29,7 @@ import Middleend.Closure qualified as C
 import Middleend.KNormal (kNormal)
 import Middleend.KNormal qualified as K
 import Middleend.Lint.Closure (closedFunDef, closedMain)
-import Middleend.Lint.KNormal (assocNormal, betaNormal, uniqueBinding, wellScoped)
+import Middleend.Lint.KNormal (assocNormal, betaNormal, joinScoped, uniqueBinding, wellScoped)
 import Middleend.Opt.Assoc (assocLet)
 import Middleend.Opt.Beta (betaConvert)
 import Middleend.Opt.CSE (commonSubexprElim)
@@ -129,7 +129,7 @@ invariants = \case
   Spill -> bInvariants
   Color -> bInvariants
   where
-    kInvariants = [uniqueBinding, wellScoped]
+    kInvariants = [uniqueBinding, wellScoped, joinScoped]
     cInvariants = [closedFunDef, closedMain]
     bInvariants = liftToProgram <$> [noEntryPreds, noCriticalEdges, matchingArity]
 
