@@ -20,11 +20,13 @@ unknownFun = go S.empty
       (Unit; Bool {}; Int {}; Float {}) -> S.empty
       Var var -> S.singleton var
       PrimOp op -> S.fromList (toList op)
+      App _ args -> S.fromList $ filter (`S.member` env) args
+      Jump _ args -> S.fromList $ filter (`S.member` env) args
       If _ els thn -> go env els <> go env thn
       Let _ rhs body -> go env rhs <> go env body
       LetRec FunBind {name, rhs} body -> go (S.insert name env) rhs <> go (S.insert name env) body
+      LetJoin FunBind {rhs} body -> go env rhs <> go env body
       LetTuple _ _ body -> go env body
-      App _ args -> S.fromList $ filter (`S.member` env) args
 
 data Split = Keep | Spread [T.Type]
 
@@ -41,10 +43,11 @@ flattenArgs expr = runReader @Env M.empty (go expr)
     unknowns = unknownFun expr
     go :: (Log :> es, Fresh :> es, Reader Env :> es) => Exp -> Eff es Exp
     go = \case
-      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}) -> pure e
+      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; Jump {}) -> pure e
       If cnd thn els -> If cnd <$> go thn <*> go els
       Let binder rhs body -> Let binder <$> go rhs <*> go body
       LetTuple binders rhs body -> LetTuple binders rhs <$> go body
+      LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
       LetRec fb body | fb.name `S.member` unknowns -> LetRec fb <$> go body
       LetRec FunBind {name, params, ret, rhs} body -> do
         let ps = genPos <$> params

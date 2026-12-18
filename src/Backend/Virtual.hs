@@ -18,6 +18,7 @@ import Effectful.Writer.Static.Local (Writer, execWriter, tell)
 import Imm (SImm (..), simm, slit, uimm, ulit)
 import Middleend.Closure (Captured (..), Closure (..), freeVars)
 import Middleend.Closure qualified as C
+import Middleend.KNormal (FunBind (..))
 import Name (Fresh, Id, Label (..), Symbol, fresh)
 import Type qualified as T
 
@@ -128,6 +129,20 @@ vExp c k = \case
     SGPR -> deliver k (Gpr name)
     SFPR -> deliver k (Fpr name)
   C.PrimOp op -> vPrimOp c k op
+  C.AppDir label args -> do
+    cargs <- traverse (\arg -> (arg,) <$> classOfVar arg) args
+    let (xargs, fargs) = partitionByClass cargs
+    yield c k (Call (Direct label) xargs fargs)
+  C.AppCls closure args -> do
+    cargs <- traverse (\arg -> (arg,) <$> classOfVar arg) args
+    let (xargs, fargs) = partitionByClass cargs
+    code <- fresh "code"
+    emit $ Let (Just (Gpr code)) (Lw (slit 0) closure)
+    yield c k (Call (Indirect code) (xargs <> [closure]) fargs)
+  C.Jump join args -> do
+    cargs <- traverse (\arg -> (arg,) <$> classOfVar arg) args
+    let (xargs, fargs) = partitionByClass cargs
+    pure (Jump (BlockId join) xargs fargs)
   C.If cnd thn els -> do
     tl <- freshBlock "then"
     el <- freshBlock "else"
@@ -151,7 +166,7 @@ vExp c k = \case
     vExp c' (Bind (operand c' binder.name) body') rhs
   C.LetTuple binders rhs body -> do
     traverse_ (loadField rhs) [field | field@(Binder {name}, _) <- zip binders (wordOffset <$> [0 ..]), name `elem` freeVars body]
-    local (M.union (M.fromList [(b.name, classOf b.ty) | b <- binders])) (vExp c k body)
+    local (M.fromList [(b.name, classOf b.ty) | b <- binders] <>) (vExp c k body)
   C.LetCls binder Closure {entry, actualFv} body -> do
     code <- fresh "code"
     allocate binder.name (4 * fromIntegral (length actualFv) + 4)
@@ -159,16 +174,12 @@ vExp c k = \case
     emit $ Let Nothing (Store (Gpr code) (slit 0) binder.name)
     traverse_ (storeField binder.name) (zipWith (\fv offset -> (fv.name, classOf fv.ty, offset)) actualFv (wordOffset <$> [1 ..]))
     local (M.insert binder.name (SomeClass SGPR)) (vExp c k body)
-  C.AppDir label args -> do
-    cargs <- traverse (\arg -> (arg,) <$> classOfVar arg) args
-    let (xargs, fargs) = partitionByClass cargs
-    yield c k (Call (Direct label) xargs fargs)
-  C.AppCls closure args -> do
-    cargs <- traverse (\arg -> (arg,) <$> classOfVar arg) args
-    let (xargs, fargs) = partitionByClass cargs
-    code <- fresh "code"
-    emit $ Let (Just (Gpr code)) (Lw (slit 0) closure)
-    yield c k (Call (Indirect code) (xargs <> [closure]) fargs)
+  C.LetJoin FunBind {name, params, rhs} body -> do
+    k' <- joinable k
+    let cparams = [(p.name, classOf p.ty) | p <- params]
+        (xparams, fparams) = partitionByClass cparams
+    block (BlockId name) xparams fparams (local (M.fromList cparams <>) (vExp c k' rhs))
+    vExp c k' body
 
 allocate :: (State Body :> es, Fresh :> es) => Id -> Int32 -> Eff es ()
 allocate dst size = case uimm size of
@@ -177,6 +188,18 @@ allocate dst size = case uimm size of
     bytes <- fresh "bytes"
     emit $ Let (Just (Gpr bytes)) (Li size)
     emit $ Let (Just (Gpr dst)) (AllocDyn bytes)
+
+joinable :: (Fresh :> es, State Body :> es, Writer (Blocks r) :> es) => Cont es c r -> Eff es (Cont es c r)
+joinable = \case
+  Bind dst suf -> do
+    join <- freshBlock "join"
+    let (xparams, fparams) = case dst of
+          Just (Gpr x) -> ([x], [])
+          Just (Fpr f) -> ([], [f])
+          Nothing -> ([], [])
+    block join xparams fparams suf
+    pure (Join join)
+  k -> pure k
 
 withDst :: (Fresh :> es, State Body :> es) => Symbol -> Cont es GPR r -> (Id -> Eff es ()) -> Eff es (Terminator r Id Id)
 withDst hint k initialize = case k of

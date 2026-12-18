@@ -133,7 +133,7 @@ infer (sspan :< expr) = case expr of
       _ -> inferApp fun args
   S.App fun args -> inferApp fun args
   where
-    with binders = local (M.union $ M.fromList [(name, ty) | Binder {name, ty} <- binders])
+    with binders = local (M.fromList [(name, ty) | Binder {name, ty} <- binders] <>)
     annotate = traverse (bitraverse pure (\() -> freshTy))
     inferPrim op = case op of
       B.Not {}; B.Xor {} -> traverse_ (`ascribe` T.Bool) op $> T.Bool

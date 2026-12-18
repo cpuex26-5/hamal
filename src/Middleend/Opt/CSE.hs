@@ -22,7 +22,7 @@ commonSubexprElim :: Exp -> Eff es Exp
 commonSubexprElim = runReader @Env M.empty . go
   where
     go = \case
-      e@(Unit; Bool {}; Int {}; Float {}; Var {}; App {}) -> pure e
+      e@(Unit; Bool {}; Int {}; Float {}; Var {}; App {}; Jump {}) -> pure e
       e@(PrimOp op) ->
         asks (\env -> canonical op >>= (`M.lookup` env)) >>= \case
           Nothing -> pure e
@@ -33,4 +33,5 @@ commonSubexprElim = runReader @Env M.empty . go
           PrimOp op | Just k <- canonical op -> Let binder rhs' <$> local (M.insert k binder.name) (go body)
           _ -> Let binder rhs' <$> go body
       LetRec fb body -> LetRec <$> traverse (local @Env (const M.empty) . go) fb <*> go body
+      LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
       LetTuple binders rhs body -> LetTuple binders rhs <$> go body

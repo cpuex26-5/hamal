@@ -16,7 +16,10 @@ betaConvert = runReader @Env M.empty . go
     go :: (Log :> es, Reader Env :> es) => Exp -> Eff es Exp
     go = \case
       e@(Unit; Bool {}; Int {}; Float {}) -> pure e
+      Var ident -> Var <$> beta ident
       PrimOp op -> PrimOp <$> traverse beta op
+      App fun args -> App <$> beta fun <*> traverse beta args
+      Jump join args -> Jump <$> beta join <*> traverse beta args
       If cnd thn els -> If <$> beta cnd <*> go thn <*> go els
       Let binder rhs body ->
         go rhs >>= \case
@@ -24,9 +27,8 @@ betaConvert = runReader @Env M.empty . go
             logMsg ("beta reduction: " <> show binder.name <> " -> " <> show bound)
             local (M.insert binder.name bound) (go body)
           rhs' -> Let binder rhs' <$> go body
-      Var ident -> Var <$> beta ident
       LetRec funbind body -> LetRec <$> traverse go funbind <*> go body
-      App fun args -> App <$> beta fun <*> traverse beta args
+      LetJoin funbind body -> LetJoin <$> traverse go funbind <*> go body
       LetTuple binders rhs body -> LetTuple binders <$> beta rhs <*> go body
       where
         beta ident = asks (M.findWithDefault ident ident)

@@ -29,7 +29,7 @@ constFold = runReader @Env M.empty . go
       _ -> pure Nothing
 
     go = \case
-      e@(Unit; Bool {}; Int {}; Float {}; App {}) -> pure e
+      e@(Unit; Bool {}; Int {}; Float {}; App {}; Jump {}) -> pure e
       e@(Var x) ->
         lookupM x <&> \case
           Just (VBool b) -> Bool b
@@ -52,6 +52,7 @@ constFold = runReader @Env M.empty . go
         val <- valueOf rhs'
         Let binder rhs' <$> maybe id (local . M.insert binder.name) val (go body)
       LetRec fb body -> LetRec <$> traverse go fb <*> go body
+      LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
       LetTuple binders x body -> LetTuple binders x <$> go body
 
 asBool :: Value -> Maybe Bool

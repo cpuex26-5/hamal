@@ -9,12 +9,13 @@ import Middleend.KNormal (Exp (..), FunBind (..), freeVars)
 isPure :: Exp -> Bool
 isPure = \case
   (Unit; Bool {}; Int {}; Float {}; Var {}) -> True
+  (App {}; Jump {}) -> False
   PrimOp op -> isPureOp op
   If _ thn els -> isPure thn && isPure els
   Let _ rhs body -> isPure rhs && isPure body
   LetRec _ body -> isPure body
+  LetJoin _ body -> isPure body
   LetTuple _ _ body -> isPure body
-  App {} -> False
   where
     isPureOp = \case
       (Not {}; Xor {}; Neg {}; Add {}; Sub {}; Slli {}; Srai {}; FNeg {}; FAbs {}; FAdd {}; FSub {}; FMul {}; FDiv {}; FSqrt {}; Tuple {}; Array {}; Get {}; Floor {}; Set {}; FloatOfInt {}; IntOfFloat {}; Coerce {}) -> True
@@ -30,7 +31,7 @@ deadCodeElim = go
           pure body
 
     go = \case
-      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}) -> pure e
+      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}; Jump {}) -> pure e
       If cnd thn els -> If cnd <$> go thn <*> go els
       Let binder rhs body -> do
         rhs' <- go rhs
@@ -40,6 +41,10 @@ deadCodeElim = go
         rhs' <- go rhs
         body' <- go body
         prune (name `S.member` freeVars body') name (LetRec fb {rhs = rhs'} body') body'
+      LetJoin fb@FunBind {name, rhs} body -> do
+        rhs' <- go rhs
+        body' <- go body
+        prune (name `S.member` freeVars body') name (LetJoin fb {rhs = rhs'} body') body'
       LetTuple binders rhs body -> do
         body' <- go body
         let bodyFv = freeVars body'

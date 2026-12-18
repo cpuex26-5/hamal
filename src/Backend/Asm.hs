@@ -248,7 +248,7 @@ instance (Pretty x, Pretty f) => Pretty (Operand c x f) where
   pretty (Fpr f) = pretty f
 
 instance Pretty BlockId where
-  pretty (BlockId ident) = "^" <> pretty ident
+  pretty (BlockId ident) = P.target ident
 
 prettyBlock :: (Pretty x, Pretty f) => BlockId -> Block c x f -> Doc ann
 prettyBlock label Block {xparams, fparams, body, term} =

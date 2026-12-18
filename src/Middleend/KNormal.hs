@@ -13,7 +13,7 @@ import Effectful.Reader.Static (Reader, asks, local, runReader)
 import Frontend.Syntax qualified as S
 import Name (Fresh, Id, Symbol, fresh)
 import Pretty qualified as P
-import Prettyprinter (Pretty (..), hardline, hsep, line, nest, parens, tupled, (<+>))
+import Prettyprinter (Pretty (..), hsep, parens, tupled)
 import Type (Type (..), TypeF (Fun))
 
 data FunBind r = FunBind {name :: Id, params :: [Binder Id Type], ret :: Type, rhs :: r}
@@ -29,11 +29,13 @@ data Exp
   | Float Float
   | Var Id
   | PrimOp (PrimOp Id)
+  | App Id [Id]
+  | Jump Id [Id]
   | If Id Exp Exp
   | Let (Binder Id Type) Exp Exp
   | LetRec (FunBind Exp) Exp
+  | LetJoin (FunBind Exp) Exp
   | LetTuple [Binder Id Type] Id Exp
-  | App Id [Id]
   deriving stock (Show, Eq, Ord)
 
 instance Pretty Exp where
@@ -44,12 +46,15 @@ instance Pretty Exp where
     Float float -> pretty float
     Var ident -> pretty ident
     PrimOp op -> pretty op
+    App fun args -> hsep (pretty fun : (pretty <$> args))
+    Jump j args -> hsep ("jump" : P.target j : (pretty <$> args))
     If cnd thn els -> P.ifThenElse (pretty cnd) (pretty thn) (pretty els)
     Let binder rhs body -> P.letIn (pretty binder) (pretty rhs) (pretty body)
     LetRec FunBind {name, params, ret, rhs} body ->
-      nest 2 ("let rec" <+> pretty name <+> hsep (parens . pretty <$> params) <+> ":" <+> pretty ret <+> "=" <> line <> pretty rhs) <> hardline <> "in" <> hardline <> pretty body
+      P.letFun "let rec" (pretty name) (parens . pretty <$> params) (pretty ret) (pretty rhs) (pretty body)
+    LetJoin FunBind {name, params, ret, rhs} body ->
+      P.letFun "let join" (P.target name) (parens . pretty <$> params) (pretty ret) (pretty rhs) (pretty body)
     LetTuple binders rhs body -> P.letIn (tupled (pretty <$> binders)) (pretty rhs) (pretty body)
-    App fun args -> hsep (pretty fun : (pretty <$> args))
 
 freeVars :: Exp -> S.Set Id
 freeVars = \case
@@ -57,10 +62,12 @@ freeVars = \case
   Var ident -> S.singleton ident
   PrimOp op -> foldMap S.singleton op
   If cnd thn els -> S.singleton cnd <> freeVars thn <> freeVars els
+  App fun args -> S.fromList $ fun : args
+  Jump join args -> S.fromList $ join : args
   Let binder rhs body -> freeVars rhs <> (S.delete binder.name (freeVars body))
   LetRec FunBind {name, params, rhs} body -> S.difference (freeVars rhs) (S.fromList (name : ((.name) <$> params))) <> S.delete name (freeVars body)
+  LetJoin FunBind {name, params, rhs} body -> S.difference (freeVars rhs) (S.fromList (name : ((.name) <$> params))) <> S.delete name (freeVars body)
   LetTuple binders rhs body -> S.singleton rhs <> (freeVars body S.\\ S.fromList ((.name) <$> binders))
-  App fun args -> S.fromList $ fun : args
 
 insertLet :: (Fresh :> es) => Type -> Eff es Exp -> (Id -> Eff es Exp) -> Eff es Exp
 insertLet ty scrutM k = do
