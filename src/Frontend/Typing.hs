@@ -1,6 +1,6 @@
 module Frontend.Typing (TypeError (..), typing) where
 
-import Basic (Binder (..), Cmp (..), FunBind (..), PrimOp (..))
+import Basic (Binder (..), Cmp (..), PrimOp (..))
 import Basic qualified as B
 import Control.Comonad (Comonad (extract))
 import Control.Comonad.Cofree (Cofree (..))
@@ -16,6 +16,7 @@ import Effectful.Error.Static (Error, throwError)
 import Effectful.Reader.Static (Reader, asks, local, runReader)
 import Effectful.State.Static.Local (State, get, modify, runState)
 import Frontend.SrcSpan (SrcSpan)
+import Frontend.Syntax (FunBind (..))
 import Frontend.Syntax qualified as S
 import Name (Fresh, Id, Symbol, fresh)
 import Type qualified as T
@@ -63,7 +64,7 @@ unify sspan expected actual = do
     (T.Var v, t) -> bind v t
     (t, T.Var v) -> bind v t
     (T.Tuple tys, T.Tuple tys') | length tys == length tys' -> zipWithM_ (unify sspan) tys tys'
-    (T.Fun args rhs, T.Fun args' rhs') | length args == length args' -> zipWithM_ (unify sspan) (rhs : args) (rhs' : args')
+    (T.Fun params ret, T.Fun params' ret') | length params == length params' -> zipWithM_ (unify sspan) (ret : params) (ret' : params')
     (T.Array t, T.Array t') -> unify sspan t t'
     _ -> throwError (Mismatch sspan expected' actual')
   where
@@ -102,19 +103,19 @@ infer (sspan :< expr) = case expr of
     with [Binder {name, ty}] do
       body' <- infer body
       pure $ (sspan, typeof body') :< S.Let Binder {name, ty} rhs' body'
-  S.LetRec FunBind {binder = Binder {name}, params, rhs} body -> do
+  S.LetRec FunBind {name, params, rhs} body -> do
     ret <- freshTy
-    args' <- traverse annotate params
-    let binder = Binder {name, ty = T.Fun ((.ty) <$> args') ret}
-    rhs' <- with (binder : args') do
+    params' <- annotate params
+    let binder = Binder {name, ty = T.Fun ((.ty) <$> params') ret}
+    rhs' <- with (binder : params') do
       rhs' <- infer rhs
       rhs' `ascribe` ret
       pure rhs'
     with [binder] do
       body' <- infer body
-      pure $ (sspan, typeof body') :< S.LetRec FunBind {binder, params = args', rhs = rhs'} body'
+      pure $ (sspan, typeof body') :< S.LetRec FunBind {name, params = params', ret, rhs = rhs'} body'
   S.LetTuple binders rhs body -> do
-    binders' <- traverse annotate binders
+    binders' <- annotate binders
     rhs' <- infer rhs
     rhs' `ascribe` T.Tuple ((.ty) <$> binders')
     with binders' do
@@ -133,7 +134,7 @@ infer (sspan :< expr) = case expr of
   S.App fun args -> inferApp fun args
   where
     with binders = local (M.union $ M.fromList [(name, ty) | Binder {name, ty} <- binders])
-    annotate = traverse (\() -> freshTy)
+    annotate = traverse (bitraverse pure (\() -> freshTy))
     inferPrim op = case op of
       B.Not {}; B.Xor {} -> traverse_ (`ascribe` T.Bool) op $> T.Bool
       B.Neg {}; B.Add {}; B.Sub {}; B.Slli {}; B.Srai {} -> traverse_ (`ascribe` T.Int) op $> T.Int

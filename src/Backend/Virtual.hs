@@ -8,7 +8,7 @@ import Data.Foldable (for_, traverse_)
 import Data.Functor ((<&>))
 import Data.Int (Int32)
 import Data.Map.Strict qualified as M
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, maybeToList)
 import Data.Type.Equality ((:~:) (Refl))
 import Data.Word (Word32)
 import Effectful (Eff, (:>))
@@ -286,27 +286,25 @@ evalBody m =
     _ -> error $ "unreachable(evalBody): remain stmts" <> show s'
 
 vFunc :: (Fresh :> es, Reader Statics :> es) => C.FunDef -> Eff es (FunDef Id Id)
-vFunc C.FunDef {binder, params, captured, rhs} = case binder.ty of
-  T.Type (T.Fun _ ret) | SomeClass cret <- classOf (T.Type ret) -> do
-    statics <- M.toList <$> asks @Statics (`M.restrictKeys` freeVars rhs)
-    let formalFv = maybe [] (.formalFv) captured
-        self = maybe [] (pure . (.self)) captured
-        env =
-          M.fromList $
-            [(name, SomeClass SGPR) | name <- self]
-              <> [(b.name, classOf b.ty) | b <- params <> formalFv]
-              <> [(static, SomeClass SGPR) | (static, _) <- statics]
-        (xparams, fparams) = partitionByClass [(b.name, classOf b.ty) | b <- params]
-    entry <- freshBlock "entry"
-    blocks <-
-      execWriter . runReader env . evalBody $
-        block entry (xparams <> self) fparams do
-          traverse_ (loadField binder.name) (zip formalFv (wordOffset <$> [1 ..]))
-          for_ statics \(name, SImm addr) ->
-            emit $ Let (Just (Gpr name)) (Li addr)
-          vExp cret Return rhs
-    pure FunDef {label = Local binder.name, ret = cret, entry, blocks}
-  _ -> error "unreachable(vFunc): rhs of FunDef is not a function."
+vFunc C.FunDef {name, params, captured, ret, rhs} | SomeClass cret <- classOf ret = do
+  statics <- M.toList <$> asks @Statics (`M.restrictKeys` freeVars rhs)
+  let formalFv = maybe [] (.formalFv) captured
+      selfL = maybeToList ((.self) <$> captured)
+      env =
+        M.fromList $
+          [(self, SomeClass SGPR) | self <- selfL]
+            <> [(b.name, classOf b.ty) | b <- params <> formalFv]
+            <> [(static, SomeClass SGPR) | (static, _) <- statics]
+      (xparams, fparams) = partitionByClass [(b.name, classOf b.ty) | b <- params]
+  entry <- freshBlock "entry"
+  blocks <-
+    execWriter . runReader env . evalBody $
+      block entry (xparams <> selfL) fparams do
+        traverse_ (loadField name) (zip formalFv (wordOffset <$> [1 ..]))
+        for_ statics \(static, SImm addr) ->
+          emit $ Let (Just (Gpr static)) (Li addr)
+        vExp cret Return rhs
+  pure FunDef {label = Local name, ret = cret, entry, blocks}
 
 vMain :: (Fresh :> es, Reader Statics :> es) => C.Exp -> Eff es (FunDef Id Id)
 vMain main = do

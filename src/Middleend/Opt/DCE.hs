@@ -1,10 +1,10 @@
 module Middleend.Opt.DCE (deadCodeElim) where
 
-import Basic (Binder (..), FunBind (..), PrimOp (..))
+import Basic (Binder (..), PrimOp (..))
 import Data.Set qualified as S
 import Effectful (Eff, (:>))
 import Log (Log, logMsg)
-import Middleend.KNormal (Exp (..), freeVars)
+import Middleend.KNormal (Exp (..), FunBind (..), freeVars)
 
 isPure :: Exp -> Bool
 isPure = \case
@@ -36,10 +36,10 @@ deadCodeElim = go
         rhs' <- go rhs
         body' <- go body
         prune (not (isPure rhs') || binder.name `S.member` freeVars body') binder (Let binder rhs' body') body'
-      LetRec fb@FunBind {binder, rhs} body -> do
+      LetRec fb@FunBind {name, rhs} body -> do
         rhs' <- go rhs
         body' <- go body
-        prune (binder.name `S.member` freeVars body') binder (LetRec fb {rhs = rhs'} body') body'
+        prune (name `S.member` freeVars body') name (LetRec fb {rhs = rhs'} body') body'
       LetTuple binders rhs body -> do
         body' <- go body
         let bodyFv = freeVars body'

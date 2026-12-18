@@ -1,4 +1,4 @@
-module Basic (PrimOp (..), Rel (..), Cmp (..), Binder (..), FunBind (..), compareOf, negateRel) where
+module Basic (PrimOp (..), Rel (..), Cmp (..), Binder (..), compareOf, negateRel) where
 
 import Data.Bifunctor.TH (deriveBifoldable, deriveBifunctor, deriveBitraversable)
 import Data.Functor.Classes (Show1)
@@ -110,11 +110,3 @@ instance (Pretty n, Pretty t) => Pretty (Binder n t) where
 deriveBifunctor ''Binder
 deriveBifoldable ''Binder
 deriveBitraversable ''Binder
-
-data FunBind b r = FunBind {binder :: b, params :: [b], rhs :: r}
-  deriving stock (Show, Eq, Ord, Functor, Foldable, Traversable, Generic1)
-  deriving (Show1) via Generically1 (FunBind b)
-
-deriveBifunctor ''FunBind
-deriveBifoldable ''FunBind
-deriveBitraversable ''FunBind

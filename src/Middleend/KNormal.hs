@@ -1,11 +1,10 @@
-module Middleend.KNormal (Exp (..), kNormal, freeVars) where
+module Middleend.KNormal (FunBind (..), Exp (..), kNormal, freeVars, funType) where
 
-import Basic (Binder (..), FunBind (..), PrimOp (..))
+import Basic (Binder (..), PrimOp (..))
 import Control.Comonad (extract)
 import Control.Comonad.Cofree (Cofree (..))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Cont (ContT (..), evalContT)
-import Data.Bitraversable (Bitraversable (bitraverse))
 import Data.Int (Int32)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
@@ -15,7 +14,13 @@ import Frontend.Syntax qualified as S
 import Name (Fresh, Id, Symbol, fresh)
 import Pretty qualified as P
 import Prettyprinter (Pretty (..), hardline, hsep, line, nest, parens, tupled, (<+>))
-import Type (Type)
+import Type (Type (..), TypeF (Fun))
+
+data FunBind r = FunBind {name :: Id, params :: [Binder Id Type], ret :: Type, rhs :: r}
+  deriving stock (Show, Eq, Ord, Functor, Foldable, Traversable)
+
+funType :: FunBind r -> Type
+funType FunBind {params, ret = Type cod} = Type (Fun [dom | Binder {ty = Type dom} <- params] cod)
 
 data Exp
   = Unit
@@ -26,7 +31,7 @@ data Exp
   | PrimOp (PrimOp Id)
   | If Id Exp Exp
   | Let (Binder Id Type) Exp Exp
-  | LetRec (FunBind (Binder Id Type) Exp) Exp
+  | LetRec (FunBind Exp) Exp
   | LetTuple [Binder Id Type] Id Exp
   | App Id [Id]
   deriving stock (Show, Eq, Ord)
@@ -41,8 +46,8 @@ instance Pretty Exp where
     PrimOp op -> pretty op
     If cnd thn els -> P.ifThenElse (pretty cnd) (pretty thn) (pretty els)
     Let binder rhs body -> P.letIn (pretty binder) (pretty rhs) (pretty body)
-    LetRec FunBind {binder, params, rhs} body ->
-      nest 2 ("let rec" <+> pretty binder.name <+> hsep (parens . pretty <$> params) <+> "=" <> line <> pretty rhs) <> hardline <> "in" <> hardline <> pretty body
+    LetRec FunBind {name, params, ret, rhs} body ->
+      nest 2 ("let rec" <+> pretty name <+> hsep (parens . pretty <$> params) <+> ":" <+> pretty ret <+> "=" <> line <> pretty rhs) <> hardline <> "in" <> hardline <> pretty body
     LetTuple binders rhs body -> P.letIn (tupled (pretty <$> binders)) (pretty rhs) (pretty body)
     App fun args -> hsep (pretty fun : (pretty <$> args))
 
@@ -53,7 +58,7 @@ freeVars = \case
   PrimOp op -> foldMap S.singleton op
   If cnd thn els -> S.singleton cnd <> freeVars thn <> freeVars els
   Let binder rhs body -> freeVars rhs <> (S.delete binder.name (freeVars body))
-  LetRec FunBind {binder, params, rhs} body -> S.difference (freeVars rhs) (S.fromList $ (.name) <$> binder : params) <> (S.delete binder.name (freeVars body))
+  LetRec FunBind {name, params, rhs} body -> S.difference (freeVars rhs) (S.fromList (name : ((.name) <$> params))) <> S.delete name (freeVars body)
   LetTuple binders rhs body -> S.singleton rhs <> (freeVars body S.\\ S.fromList ((.name) <$> binders))
   App fun args -> S.fromList $ fun : args
 
@@ -88,12 +93,12 @@ go (_ :< t) = evalContT $ case t of
     binder' <- bind binder
     body' <- lift (go body)
     pure $ Let binder' rhs' body'
-  S.LetRec FunBind {binder, params, rhs} body -> do
-    binder' <- bind binder
+  S.LetRec S.FunBind {name, params, ret, rhs} body -> do
+    name' <- bindName name
     (params', rhs') <- lift . evalContT $ do
       params' <- traverse bind params
       (params',) <$> lift (go rhs)
-    LetRec FunBind {binder = binder', params = params', rhs = rhs'} <$> lift (go body)
+    LetRec FunBind {name = name', params = params', ret, rhs = rhs'} <$> lift (go body)
   S.App fun params -> App <$> atomize fun <*> traverse atomize params
   S.LetTuple binders rhs body -> do
     rhs' <- atomize rhs
@@ -102,6 +107,7 @@ go (_ :< t) = evalContT $ case t of
   where
     atom ty = ContT . insertLet ty
     atomize e = atom (snd (extract e)) (go e)
-    bind b = ContT \k -> do
-      b' <- bitraverse fresh pure b
-      local (M.insert b.name b'.name) (k b')
+    bindName sym = ContT \k -> do
+      ident <- fresh sym
+      local (M.insert sym ident) (k ident)
+    bind b = Binder <$> bindName b.name <*> pure b.ty

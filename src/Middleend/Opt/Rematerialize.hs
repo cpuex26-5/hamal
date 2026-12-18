@@ -1,6 +1,6 @@
 module Middleend.Opt.Rematerialize (constRemat) where
 
-import Basic (Binder (..), FunBind (..))
+import Basic (Binder (..))
 import Control.Monad (unless)
 import Data.Foldable (toList)
 import Data.Int (Int32)
@@ -9,7 +9,7 @@ import Data.Maybe (catMaybes)
 import Effectful (Eff, (:>))
 import Effectful.Reader.Static (asks, local, runReader)
 import Log (Log, logMsg)
-import Middleend.KNormal (Exp (..), freeVars)
+import Middleend.KNormal (Exp (..), FunBind (..), freeVars)
 import Name (Fresh, Id, refresh)
 import Type qualified as T
 
@@ -59,5 +59,5 @@ constRemat = runReader @REnv M.empty . runReader @VEnv M.empty . go
                 rhs'
                 [(new, value) | (_, new, value) <- remating]
         unless (null renaming) . logMsg $
-          "rematerializing in " <> show fb.binder <> ": " <> show renaming
+          "rematerializing in " <> show fb.name <> ": " <> show renaming
         LetRec fb {rhs = rhs''} <$> go body

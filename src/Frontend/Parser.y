@@ -127,8 +127,8 @@ simple_expr :: { Parsed }
   | ident                         { $1.span :< Var $1.value }
   | simple_expr '.' '(' expr ')'  { extract $1 <> $5 :< PrimOp (Get $1 $4) }
 
-funbind :: { FunBind (Binder Symbol ()) Parsed }
-  : ident arguments '=' expr { FunBind (binder $1.value) (binder <\$> $2) $4 }
+funbind :: { FunBind () Parsed }
+  : ident arguments '=' expr { FunBind { name = $1.value, params = binder <\$> $2, ret = (), rhs = $4 } }
 
 arguments :: { [Symbol] }
   : ident arguments { $1.value : $2 }

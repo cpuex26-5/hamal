@@ -1,11 +1,11 @@
 module Middleend.Lint.KNormal (assocNormal, betaNormal, uniqueBinding, wellScoped) where
 
-import Basic (Binder (..), FunBind (..))
+import Basic (Binder (..))
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Lint (Lint, Violation (Violation))
-import Middleend.KNormal (Exp (..))
+import Middleend.KNormal (Exp (..), FunBind (..), funType)
 
 universe :: Exp -> [Exp]
 universe e =
@@ -28,7 +28,7 @@ uniqueBinding e = [Violation "rebound" u | (u, n) <- M.toList counts, n > (1 :: 
     counts = M.fromListWith (+) [(b, 1) | b <- foldMap binders (universe e)]
     binders = \case
       Let b _ _ -> [b]
-      LetRec fb _ -> fb.binder : fb.params
+      LetRec fb@FunBind {name, params} _ -> Binder name (funType fb) : params
       LetTuple bs _ _ -> bs
       _ -> []
 
@@ -42,8 +42,6 @@ wellScoped = go S.empty
       PrimOp op -> concatMap (toList . unbound env) op
       If cnd thn els -> unbound env cnd <> go env thn <> go env els
       Let Binder {name} rhs body -> go env rhs <> go (S.insert name env) body
-      LetRec FunBind {binder, params, rhs} body -> go (S.fromList [name | Binder {name} <- binder : params] `S.union` env) rhs <> go (S.insert binder.name env) body
+      LetRec FunBind {name, params, rhs} body -> go (S.fromList (name : ((.name) <$> params)) `S.union` env) rhs <> go (S.insert name env) body
       LetTuple binders rhs body -> unbound env rhs <> go (S.fromList [name | Binder {name} <- binders] `S.union` env) body
       App fun args -> concatMap (unbound env) (fun : args)
-
--- TODO: type check

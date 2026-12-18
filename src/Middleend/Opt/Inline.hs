@@ -1,6 +1,6 @@
 module Middleend.Opt.Inline (inlining) where
 
-import Basic (Binder (..), FunBind (..))
+import Basic (Binder (..))
 import Data.Bitraversable (bitraverse)
 import Data.Bool (bool)
 import Data.Map.Strict qualified as M
@@ -8,7 +8,7 @@ import Data.Set qualified as S
 import Effectful (Eff, (:>))
 import Effectful.Reader.Static (asks, local, runReader)
 import Log (Log, logMsg)
-import Middleend.KNormal (Exp (..), freeVars)
+import Middleend.KNormal (Exp (..), FunBind (..), freeVars)
 import Name (Fresh, Id, refresh)
 import Type (Type)
 
@@ -21,10 +21,10 @@ inlining threshold = runReader @Env M.empty . go
       e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}) -> pure e
       If cnd thn els -> If cnd <$> go thn <*> go els
       Let binder rhs body -> Let binder <$> go rhs <*> go body
-      LetRec fb@FunBind {binder, params, rhs} body -> do
+      LetRec fb@FunBind {name, params, rhs} body -> do
         rhs' <- go rhs
-        let inlinable = size rhs' <= threshold && binder.name `S.notMember` freeVars rhs'
-        body' <- local (bool id (M.insert binder.name ((.name) <$> params, rhs')) inlinable) (go body)
+        let inlinable = size rhs' <= threshold && name `S.notMember` freeVars rhs'
+        body' <- local (bool id (M.insert name ((.name) <$> params, rhs')) inlinable) (go body)
         pure $ LetRec fb {rhs = rhs'} body'
       LetTuple binders rhs body -> LetTuple binders rhs <$> go body
       e@(App fun args) ->
@@ -48,15 +48,15 @@ rename env = \case
   Var x -> pure $ Var (sub x)
   PrimOp op -> pure $ PrimOp (sub <$> op)
   If cnd thn els -> If (sub cnd) <$> rename env thn <*> rename env els
-  Let binder rhs body -> do
+  Let Binder {name, ty} rhs body -> do
     rhs' <- rename env rhs
-    (binder', env') <- bind env binder
-    Let binder' rhs' <$> rename env' body
-  LetRec FunBind {binder, params, rhs} body -> do
-    (binder', env') <- bind env binder
+    (name', env') <- bind env name
+    Let (Binder name' ty) rhs' <$> rename env' body
+  LetRec FunBind {name, params, rhs, ret} body -> do
+    (name', env') <- bind env name
     (params', env'') <- binds env' params
     rhs' <- rename env'' rhs
-    LetRec FunBind {binder = binder', params = params', rhs = rhs'} <$> rename env' body
+    LetRec FunBind {name = name', params = params', ret, rhs = rhs'} <$> rename env' body
   LetTuple binders rhs body -> do
     (binders', env') <- binds env binders
     LetTuple binders' (sub rhs) <$> rename env' body
@@ -64,10 +64,10 @@ rename env = \case
   where
     sub x = M.findWithDefault x x env
 
-bind :: (Fresh :> es) => M.Map Id Id -> Binder Id Type -> Eff es (Binder Id Type, M.Map Id Id)
-bind env Binder {name, ty} = do
+bind :: (Fresh :> es) => M.Map Id Id -> Id -> Eff es (Id, M.Map Id Id)
+bind env name = do
   name' <- refresh name
-  pure (Binder name' ty, M.insert name name' env)
+  pure (name', M.insert name name' env)
 
 binds :: (Fresh :> es) => M.Map Id Id -> [Binder Id Type] -> Eff es ([Binder Id Type], M.Map Id Id)
 binds env bs = do

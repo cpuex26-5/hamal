@@ -9,7 +9,7 @@ import Middleend.Closure (Captured (..), FunDef (..), Program (..), freeVars)
 
 closedFunDef :: Lint Program
 closedFunDef Program {statics, fundefs} =
-  [ Violation "free in fundef" (fd.binder.name, x)
+  [ Violation "free in fundef" (fd.name, x)
   | fd <- fundefs
   , let binders = fd.params <> foldMap (.formalFv) fd.captured
         bound = S.fromList ((.name) <$> binders) <> S.fromList ((.self) <$> toList fd.captured) <> M.keysSet statics

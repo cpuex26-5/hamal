@@ -1,8 +1,8 @@
 module Middleend.Closure (Closure (..), Exp (..), Captured (..), FunDef (..), Program (..), closureConvert, freeVars) where
 
-import Basic (Binder (..), FunBind (..), PrimOp (..))
+import Basic (Binder (..), PrimOp (..))
 import Control.Monad (forM)
-import Data.Bifunctor (Bifunctor (second), first)
+import Data.Bifunctor (second)
 import Data.Functor (($>))
 import Data.Int (Int32)
 import Data.List (sortOn)
@@ -14,6 +14,7 @@ import Effectful.Output.Static.Local.List (Output, output, runOutput)
 import Effectful.Reader.Static (Reader, asks, local, runReader)
 import Fixpoint (fixpoint)
 import Log (Log, logMsg)
+import Middleend.KNormal (FunBind (..))
 import Middleend.KNormal qualified as K
 import Name (Id, Label (Local))
 import Pretty qualified as P
@@ -66,21 +67,22 @@ data Captured = Captured
   deriving stock (Eq, Show)
 
 data FunDef = FunDef
-  { binder :: Binder Id Type
+  { name :: Id
   , params :: [Binder Id Type]
   , captured :: Maybe Captured
+  , ret :: Type
   , rhs :: Exp
   }
   deriving stock (Eq, Show)
 
 instance Pretty FunDef where
-  pretty FunDef {binder, params, captured, rhs} = nest 2 (header <> hardline <> pretty rhs)
+  pretty FunDef {name, params, captured, ret, rhs} = nest 2 (header <> hardline <> pretty rhs)
     where
       header =
         group . nest 2 $
           vsep
-            [ "fundef" <+> pretty binder.name
-            , P.braced (pretty <$> maybe [] (.formalFv) captured)
+            [ "fundef" <+> pretty name
+            , P.braced (pretty <$> maybe [] (.formalFv) captured) <+> ":" <+> pretty ret
             , hsep (parens . pretty <$> params) <+> "="
             ]
 
@@ -114,34 +116,34 @@ freeVars = \case
   AppCls cls args -> S.fromList $ cls : args
 
 knownFuns :: S.Set Id -> K.Exp -> S.Set Id
-knownFuns statics kexp = S.map (.binder) $ fixpoint step top
+knownFuns statics kexp = M.keysSet (fixpoint step top)
   where
     top = go kexp
       where
         go = \case
-          (K.Unit; K.Bool {}; K.Int {}; K.Float {}; K.Var {}; K.PrimOp {}; K.App {}) -> S.empty
-          K.If _ thn els -> S.union (go thn) (go els)
+          (K.Unit; K.Bool {}; K.Int {}; K.Float {}; K.Var {}; K.PrimOp {}; K.App {}) -> M.empty
+          K.If _ thn els -> go thn <> go els
           K.Let _ rhs body -> go rhs <> go body
           K.LetTuple _ _ body -> go body
-          K.LetRec funbind body -> go funbind.rhs <> S.insert (first (.name) funbind) (go body)
+          K.LetRec fb@FunBind {name, rhs} body -> M.singleton name fb <> go rhs <> go body
 
-    step known = S.filter (\FunBind {params, rhs} -> fvK known rhs `S.isSubsetOf` S.fromList params) known
+    step known = M.filter (\FunBind {params, rhs} -> fvK (M.keysSet known) rhs `S.isSubsetOf` S.fromList ((.name) <$> params)) known
     fvK known expr = go expr S.\\ statics
       where
-        isKnown f = f `S.member` S.map (.binder) known
+        isKnown f = f `S.member` known
         go = \case
           (K.Unit; K.Bool {}; K.Int {}; K.Float {}) -> S.empty
           K.Var ident -> S.singleton ident
           K.PrimOp op -> foldMap S.singleton op
           K.If cnd thn els -> S.singleton cnd <> go thn <> go els
           K.Let binder rhs body -> go rhs <> (S.delete binder.name (go body))
-          K.LetRec FunBind {binder, params, rhs} body ->
-            if binder.name `S.member` fvBody
-              then S.delete binder.name $ S.union actualFv fvBody
+          K.LetRec FunBind {name, params, rhs} body ->
+            if name `S.member` fvBody
+              then S.delete name $ S.union actualFv fvBody
               else fvBody
             where
               fvBody = go body
-              actualFv = go rhs S.\\ S.fromList (binder.name : ((.name) <$> params))
+              actualFv = go rhs S.\\ S.fromList (name : ((.name) <$> params))
           K.LetTuple binders rhs body -> S.singleton rhs <> go body S.\\ S.fromList ((.name) <$> binders)
           K.App fun args | isKnown fun -> S.fromList args
           K.App fun args -> S.fromList $ fun : args
@@ -180,19 +182,20 @@ closureConvert kexp = do
       K.PrimOp op -> pure $ PrimOp op
       K.If cnd thn els -> If cnd <$> go thn <*> go els
       K.Let binder rhs body -> Let binder <$> go rhs <*> local (with binder) (go body)
-      K.LetRec FunBind {binder, params, rhs} body -> do
+      K.LetRec fb@FunBind {name, params, ret, rhs} body -> do
+        let binder = Binder name (K.funType fb)
         rhs' <- local (foldMap with (binder : params)) (go rhs)
         body' <- local (with binder) (go body)
         let fv = S.toList $ freeVars rhs' S.\\ M.keysSet statics S.\\ S.fromList (binder.name : ((.name) <$> params))
-        typedFv <- local (with binder) $ forM fv \name -> asks (Binder name . lookupM name)
+        typedFv <- local (with binder) $ forM fv \nam -> asks (Binder nam . lookupM nam)
         if binder.name `S.member` freeVars body'
           then do
             logMsg $ "making closure: " <> show binder
-            output $ FunDef {binder, params, captured = Just (Captured binder.name typedFv), rhs = rhs'}
+            output $ FunDef {name, params, captured = Just (Captured binder.name typedFv), ret, rhs = rhs'}
             pure $ LetCls binder Closure {entry = Local binder.name, actualFv = typedFv} body'
           else do
             logMsg $ "eliminating closure: " <> show binder
-            output $ FunDef {binder, params, captured = Nothing, rhs = rhs'}
+            output $ FunDef {name, params, captured = Nothing, ret, rhs = rhs'}
             pure body'
       K.LetTuple binders rhs body -> LetTuple binders rhs <$> local (foldMap with binders) (go body)
       K.App fun args | fun `S.member` known -> logMsg ("directly applying: " <> show (K.App fun args)) $> AppDir (Local fun) args
