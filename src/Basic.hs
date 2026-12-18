@@ -36,6 +36,33 @@ data PrimOp a
   deriving stock (Show, Eq, Ord, Functor, Foldable, Traversable, Generic1)
   deriving (Show1) via Generically1 PrimOp
 
+data Rel = Eq | Neq | Lt | Le | Gt | Ge
+  deriving stock (Show, Eq, Ord)
+
+compareOf :: (Ord a) => Rel -> a -> a -> Bool
+compareOf rel lhs rhs = case rel of
+  Eq -> lhs == rhs
+  Neq -> lhs /= rhs
+  Lt -> lhs < rhs
+  Le -> lhs <= rhs
+  Gt -> lhs > rhs
+  Ge -> lhs >= rhs
+
+negateRel :: Rel -> Rel
+negateRel = \case
+  Eq -> Neq
+  Neq -> Eq
+  Lt -> Ge
+  Le -> Gt
+  Gt -> Le
+  Ge -> Lt
+
+data Cmp = ICmp Rel | FCmp Rel
+  deriving stock (Show, Eq, Ord)
+
+data Binder n t = Binder {name :: n, ty :: t}
+  deriving stock (Show, Eq, Ord, Functor, Foldable, Traversable)
+
 instance (Pretty a) => Pretty (PrimOp a) where
   pretty = \case
     Not e -> "not" <+> pretty e
@@ -64,27 +91,6 @@ instance (Pretty a) => Pretty (PrimOp a) where
     Out e -> "print_byte" <+> pretty e
     Coerce e -> "coerce" <+> pretty e
 
-data Rel = Eq | Neq | Lt | Le | Gt | Ge
-  deriving stock (Show, Eq, Ord)
-
-compareOf :: (Ord a) => Rel -> a -> a -> Bool
-compareOf rel lhs rhs = case rel of
-  Eq -> lhs == rhs
-  Neq -> lhs /= rhs
-  Lt -> lhs < rhs
-  Le -> lhs <= rhs
-  Gt -> lhs > rhs
-  Ge -> lhs >= rhs
-
-negateRel :: Rel -> Rel
-negateRel = \case
-  Eq -> Neq
-  Neq -> Eq
-  Lt -> Ge
-  Le -> Gt
-  Gt -> Le
-  Ge -> Lt
-
 instance Pretty Rel where
   pretty Eq = "="
   pretty Neq = "<>"
@@ -93,16 +99,10 @@ instance Pretty Rel where
   pretty Gt = ">"
   pretty Ge = ">="
 
-data Cmp = ICmp Rel | FCmp Rel
-  deriving stock (Show, Eq, Ord)
-
 instance Pretty Cmp where
   pretty = \case
     ICmp rel -> pretty rel
     FCmp rel -> pretty rel <> "."
-
-data Binder n t = Binder {name :: n, ty :: t}
-  deriving stock (Show, Eq, Ord, Functor, Foldable, Traversable)
 
 instance (Pretty n, Pretty t) => Pretty (Binder n t) where
   pretty Binder {name, ty} = pretty name <+> ":" <+> pretty ty
