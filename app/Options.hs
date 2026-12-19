@@ -23,7 +23,7 @@ iterP :: Parser Int
 iterP = option auto (short 'i' <> long "iter" <> help "# of optimizing iterations" <> showDefault <> value 1000 <> metavar "n")
 
 inlineP :: Parser Int
-inlineP = option auto (long "inline" <> help "upper bound for inlining" <> showDefault <> value 1000 <> metavar "n")
+inlineP = option auto (long "inline" <> help "upper bound for inlining" <> showDefault <> value 300 <> metavar "n")
 
 dumpP :: Parser Bool
 dumpP = switch $ short 'd' <> long "dump" <> help "dump each ASTs to dist-newstyle/dump/"
