@@ -55,26 +55,36 @@ emitFun :: (Writer BB.Builder :> es) => FunDef XReg FReg -> Eff es ()
 emitFun FunDef {label, entry, blocks} = do
   let frame = frameOf blocks
       rpo = reversePostOrder entry blocks
+      nexts = case rpo of
+        [] -> []
+        _ : tl -> (Just <$> tl) <> [Nothing]
   emitL label
   unless (frame.size == 0) $ emitI "addi" [build Sp, build Sp, "-" <> BB.intDec frame.size]
   unless frame.isLeaf $ emitI "sw" [build Ra, memFormat (frame.size - 4) Sp]
-  runReader frame $ traverse_ (uncurry emitBlock) [(bid, blocks M.! bid) | bid <- rpo]
+  runReader frame $
+    traverse_
+      (\(next, bid, block) -> emitBlock next bid block)
+      [(next, bid, blocks M.! bid) | (bid, next) <- zip rpo nexts]
 
-emitBlock :: (Writer BB.Builder :> es, Reader Frame :> es) => BlockId -> Block c XReg FReg -> Eff es ()
-emitBlock bid Block {body, term} = do
+emitBlock :: (Writer BB.Builder :> es, Reader Frame :> es) => Maybe BlockId -> BlockId -> Block c XReg FReg -> Eff es ()
+emitBlock fallThrough bid Block {body, term} = do
   emitL (blockLabel bid)
   traverse_ emitStmt body
-  emitTerm term
+  emitTerm fallThrough term
 
 emitStmt :: (Writer BB.Builder :> es, Reader Frame :> es) => Stmt XReg FReg -> Eff es ()
 emitStmt = \case
   Let (Just (Gpr Zero)) _ -> pure ()
   Let dst inst -> emitInst dst inst
 
-emitTerm :: (Writer BB.Builder :> es, Reader Frame :> es) => Terminator r XReg FReg -> Eff es ()
-emitTerm = \case
-  Jump j _ _ -> emitI "j" [build (blockLabel j)]
-  Br rel lhs rhs thn _ -> emitI (prefix <> suffix) [build lhs, build rhs, build (blockLabel thn)]
+emitTerm :: (Writer BB.Builder :> es, Reader Frame :> es) => Maybe BlockId -> Terminator r XReg FReg -> Eff es ()
+emitTerm fallThrough = \case
+  Jump join _ _
+    | Just join == fallThrough -> pure ()
+    | otherwise -> emitI "j" [build (blockLabel join)]
+  Br rel lhs rhs thn els -> do
+    emitI (prefix <> suffix) [build lhs, build rhs, build (blockLabel thn)]
+    unless (fallThrough == Just els) $ emitI "j" [build (blockLabel els)]
     where
       prefix = case lhs of
         Gpr _ -> "b"
@@ -87,9 +97,9 @@ emitTerm = \case
         Gt -> "gt"
         Ge -> "ge"
   (Ret {}; RetUnit) -> do
-    frame <- ask @Frame
-    unless frame.isLeaf $ emitI "lw" [build Ra, memFormat (frame.size - 4) Sp]
-    unless (frame.size == 0) $ emitI "addi" [build Sp, build Sp, BB.intDec frame.size]
+    Frame {size, isLeaf} <- ask @Frame
+    unless isLeaf $ emitI "lw" [build Ra, memFormat (size - 4) Sp]
+    unless (size == 0) $ emitI "addi" [build Sp, build Sp, BB.intDec size]
     emitI "ret" []
   TailCall (Direct label) _ _ -> emitI "call" [build label]
   TailCall (Indirect code) _ _ -> emitI "jalr" [build Ra, memFormat 0 code]
