@@ -2,7 +2,7 @@ module Backend.Emit (emit) where
 
 import Backend.Asm (Block (..), BlockId (..), Callee (..), FReg (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), Terminator (..), XReg (..))
 import Backend.Cfg (reversePostOrder)
-import Basic (Rel (..))
+import Basic (Rel (..), negateRel)
 import Buildable (Buildable (build))
 import Control.Monad (unless)
 import Data.Bits (shiftR, (.&.))
@@ -78,18 +78,21 @@ emitStmt = \case
   Let dst inst -> emitInst dst inst
 
 emitTerm :: (Writer BB.Builder :> es, Reader Frame :> es) => Maybe BlockId -> Terminator r XReg FReg -> Eff es ()
-emitTerm fallThrough = \case
+emitTerm next = \case
   Jump join _ _
-    | Just join == fallThrough -> pure ()
+    | Just join == next -> pure ()
     | otherwise -> emitI "j" [build (blockLabel join)]
-  Br rel lhs rhs thn els -> do
-    emitI (prefix <> suffix) [build lhs, build rhs, build (blockLabel thn)]
-    unless (fallThrough == Just els) $ emitI "j" [build (blockLabel els)]
+  Br rel lhs rhs thn els
+    | next == Just thn -> do
+        emitI (prefix <> suffix (negateRel rel)) [build lhs, build rhs, build (blockLabel els)]
+    | otherwise -> do
+        emitI (prefix <> suffix rel) [build lhs, build rhs, build (blockLabel thn)]
+        unless (next == Just els) $ emitI "j" [build (blockLabel els)]
     where
       prefix = case lhs of
         Gpr _ -> "b"
         Fpr _ -> "fb"
-      suffix = case rel of
+      suffix = \case
         Eq -> "eq"
         Neq -> "ne"
         Lt -> "lt"
