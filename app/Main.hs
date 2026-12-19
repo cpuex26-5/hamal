@@ -36,6 +36,7 @@ dumpName s = maybe name (\i -> name <> "-" <> show i) (iteration s) <.> "txt"
       Typed -> Nothing
       KNormal -> Nothing
       TupleFlatten i -> Just i
+      Loopify i -> Just i
       Inline i -> Just i
       Beta i -> Just i
       Assoc i -> Just i
@@ -61,6 +62,7 @@ runInspect opts = interpret_ \(Inspect s x) ->
     Typed -> pSimple h x
     KNormal -> pCustom h x
     TupleFlatten {} -> pCustom h x
+    Loopify {} -> pCustom h x
     Inline {} -> pCustom h x
     Beta {} -> pCustom h x
     Assoc {} -> pCustom h x

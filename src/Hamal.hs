@@ -37,6 +37,7 @@ import Middleend.Opt.ConstFold (constFold)
 import Middleend.Opt.DCE (deadCodeElim)
 import Middleend.Opt.Inline (inlining)
 import Middleend.Opt.KnownCon (knownConstructor)
+-- import Middleend.Opt.Loopify (loopify)
 import Middleend.Opt.Rematerialize (constRemat)
 import Name (Fresh, Id, runFresh)
 import Prettyprinter (Pretty (..), line, viaShow, vsep, (<+>))
@@ -46,6 +47,7 @@ data Stage a where
   Typed :: Stage Typed
   KNormal :: Stage K.Exp
   TupleFlatten :: Int -> Stage K.Exp
+  Loopify :: Int -> Stage K.Exp
   Inline :: Int -> Stage K.Exp
   Beta :: Int -> Stage K.Exp
   Assoc :: Int -> Stage K.Exp
@@ -70,6 +72,7 @@ stageName = \case
   Typed -> "typed"
   KNormal -> "knormal"
   TupleFlatten {} -> "flatten"
+  Loopify {} -> "loopify"
   Inline {} -> "inline"
   Beta {} -> "beta"
   Assoc {} -> "assoc"
@@ -111,6 +114,7 @@ invariants = \case
   Typed -> []
   KNormal -> kInvariants
   TupleFlatten _ -> kInvariants
+  Loopify _ -> kInvariants
   Inline _ -> kInvariants
   Beta _ -> kInvariants
   Assoc _ -> kInvariants
@@ -175,7 +179,8 @@ compile enableLint iterLimit inlineLimit input = runFresh do
         passes =
           [ -- (TupleFlatten, flattenArgs)
             (Inline, inlining inlineLimit)
-          , (Beta, betaConvert)
+          , -- , (Loopify, loopify)
+            (Beta, betaConvert)
           , (Assoc, pure . assocLet)
           , (KnownCon, knownConstructor)
           , (CSE, commonSubexprElim)

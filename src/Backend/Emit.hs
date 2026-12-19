@@ -55,7 +55,6 @@ emitFun :: (Writer BB.Builder :> es) => FunDef XReg FReg -> Eff es ()
 emitFun FunDef {label, entry, blocks} = do
   let frame = frameOf blocks
       rpo = reversePostOrder entry blocks
-
   emitL label
   unless (frame.size == 0) $ emitI "addi" [build Sp, build Sp, "-" <> BB.intDec frame.size]
   unless frame.isLeaf $ emitI "sw" [build Ra, memFormat (frame.size - 4) Sp]
