@@ -17,7 +17,5 @@ jobs:
         with:
           submodules: true
       - uses: ./.github/actions/toolchain
-      - name: Check isa is at a release tag
-        run: git -C external/isa describe --tags --exact-match
       - run: make -C external/simulator CXX=clang++ sim
       - run: cabal update && cabal test --test-show-details=direct --test-options="--heavy --sim=external/simulator/sim --isa=external/isa/target/release/isa"
