@@ -79,7 +79,6 @@ data Terminator (r :: RegClass) x f where
   Br :: Rel -> Operand c x f -> Operand c x f -> BlockId -> BlockId -> Terminator r x f
   Ret :: Operand r x f -> Terminator r x f
   RetUnit :: Terminator Void x f
-  TailCall :: Callee x -> [x] -> [f] -> Terminator r x f
   Halt :: Terminator Void x f
 
 data Inst (c :: RegClass) x f where
@@ -277,7 +276,6 @@ instance (Pretty x, Pretty f) => Pretty (Terminator c x f) where
     Br rel lhs rhs thn els -> P.insn "br" [pretty lhs <+> pretty rel <+> pretty rhs, pretty thn, pretty els]
     Ret src -> "ret" <+> pretty src
     RetUnit -> "ret"
-    TailCall callee xargs fargs -> P.call "tailcall" (pretty callee) xargs fargs
     Halt -> "halt"
 
 withArgs :: (Pretty x, Pretty f) => BlockId -> [x] -> [f] -> Doc ann

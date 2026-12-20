@@ -12,7 +12,7 @@ successors :: Block c x f -> [BlockId]
 successors Block {term} = case term of
   Jump dst _ _ -> [dst]
   Br _ _ _ thn els -> [thn, els]
-  (Ret {}; RetUnit {}; TailCall {}; Halt {}) -> []
+  (Ret {}; RetUnit {}; Halt {}) -> []
 
 predecessors :: M.Map BlockId (Block c x f) -> M.Map BlockId [BlockId]
 predecessors blocks = M.map S.toList $ M.fromListWith (<>) [(succs, S.singleton pre) | (pre, block) <- M.toList blocks, succs <- successors block]

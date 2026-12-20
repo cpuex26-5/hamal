@@ -2,7 +2,6 @@ module Backend.Opt.DDE (deadDefElim) where
 
 import Backend.Asm (Block (..), FunDef (..), Inst (..), Program, Stmt (..), Terminator (..), mapBlocks, mapFunDefs, unwrapOp)
 import Data.Bifoldable (biList)
-import Data.Foldable (Foldable (toList))
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Name (Id)
@@ -51,7 +50,6 @@ deadDefElimF fundef@FunDef {blocks} = mapBlocks elim fundef
               Jump _ xargs fargs -> xargs <> fargs
               Br _ lhs rhs _ _ -> [unwrapOp lhs, unwrapOp rhs]
               Ret r -> [unwrapOp r]
-              TailCall callee xargs fargs -> toList callee <> xargs <> fargs
               RetUnit; Halt -> []
           | (_, Block {term}) <- M.toList blocks
           ]

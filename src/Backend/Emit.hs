@@ -104,8 +104,6 @@ emitTerm next = \case
     unless isLeaf $ emitI "lw" [build Ra, memFormat (size - 4) Sp]
     unless (size == 0) $ emitI "addi" [build Sp, build Sp, BB.intDec size]
     emitI "ret" []
-  TailCall (Direct label) _ _ -> emitI "call" [build label]
-  TailCall (Indirect code) _ _ -> emitI "jalr" [build Ra, memFormat 0 code]
   Halt -> emitI "ebreak" []
 
 frameOf :: M.Map BlockId (Block c XReg FReg) -> Frame
@@ -118,7 +116,7 @@ frameOf blocks = Frame (length slots * 4 + bool 4 0 isLeaf) offsets isLeaf
         , Let _ (Spill (SpillSlot slot) _) <- body
         ]
     offsets = M.fromList (slots `zip` [0, 4 ..])
-    isLeaf = null $ [() | (_, Block {body}) <- M.toList blocks, Let _ (Call {}) <- body] <> [() | (_, Block {term = TailCall {}}) <- M.toList blocks]
+    isLeaf = null $ [() | (_, Block {body}) <- M.toList blocks, Let _ (Call {}) <- body]
 
 emitI :: (Writer BB.Builder :> es) => BB.Builder -> [BB.Builder] -> Eff es ()
 emitI op args = tell $ "\t" <> op <> "\t" <> mconcat (intersperse ", " args) <> "\n"

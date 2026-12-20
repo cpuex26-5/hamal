@@ -26,13 +26,7 @@ loopify = \case
             joinRhs = tailToJoin filterJoinParams join rhs
             letJoin =
               LetJoin
-                ( fb
-                    { name = join
-                    , params = filterJoinParams params
-                    , rhs =
-                        joinRhs
-                    }
-                )
+                (fb {name = join, params = filterJoinParams params, rhs = joinRhs})
                 (Jump join (filterJoinParams ((.name) <$> params')))
             rhs' = foldr (\(j, p, p') k -> applyWhen (not j) (Let p (Var p'.name)) k) letJoin (zip3 isJoinParams params params')
         LetRec (fb {params = params', rhs = rhs'})

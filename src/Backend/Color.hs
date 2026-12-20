@@ -127,7 +127,6 @@ rewrite Coloring {xcol, fcol} fundef@FunDef {blocks} = mapBlocks rewriteBlock fu
           Block {xparams, fparams} = blocks M.! j
       Ret (Gpr v) -> let t = (v, xabi.ret) in (copyArgs [t] [], Ret (Gpr t))
       Ret (Fpr v) -> let t = (v, fabi.ret) in (copyArgs [] [t], Ret (Fpr t))
-      TailCall callee xargs fargs -> invoke TailCall callee xargs fargs
       t@(Br {}; RetUnit; Halt) -> ([], look t)
 
 copies :: (Ord r) => ((Id, r) -> Operand c (Id, XReg) (Id, FReg)) -> Abi r -> M.Map Id r -> [(Id, r)] -> [Stmt (Id, XReg) (Id, FReg)]
