@@ -1,4 +1,4 @@
-module Hamal (Inspect (..), Stage (..), compile, CompileError (..), stageName) where
+module Hamal (Inspect (..), Stage (..), Config (..), compile, CompileError (..), stageName) where
 
 import Backend.Asm qualified as A
 import Backend.Color (color)
@@ -12,7 +12,6 @@ import Backend.Spill (spill)
 import Backend.Virtual (virtualify)
 import Control.Monad (foldM)
 import Data.Bifunctor (bimap)
-import Data.Bool (bool)
 import Data.ByteString.Builder (Builder)
 import Data.ByteString.Lazy.Char8 (ByteString)
 import Effectful (Dispatch (..), DispatchOf, Eff, Effect, (:>))
@@ -92,7 +91,7 @@ stageName = \case
   Color -> "color"
 
 data Inspect :: Effect where
-  Inspect :: (Show a) => Stage a -> a -> Inspect m ()
+  Inspect :: (Show a) => Stage a -> a -> ~[Violation] -> Inspect m ()
 
 type instance DispatchOf Inspect = Dynamic
 
@@ -146,8 +145,10 @@ postconditions = \case
   Color -> liftToProgram <$> [callingConvention . bimap snd snd, consistentAssignment]
   _ -> []
 
-compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Bool -> Int -> Int -> ByteString -> Eff es Builder
-compile enableLint iterLimit inlineLimit input = runFresh do
+data Config = Config {iterLimit :: Int, inlineLimit :: Int}
+
+compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Config -> ByteString -> Eff es Builder
+compile Config {iterLimit, inlineLimit} input = runFresh do
   syntax <- stage Parsed $ either (throwError . ParseError) pure (runAlex input parse)
   typed <- stage Typed $ runErrorNoCallStackWith (throwError . TypeError) (typing syntax)
   knorm <- stage KNormal $ kNormal typed
@@ -159,15 +160,13 @@ compile enableLint iterLimit inlineLimit input = runFresh do
   colored <- stage Color . pure $ color spilled
   emit . bimap snd snd $ colored
   where
-    stage :: (Show a, Inspect :> es, Error CompileError :> es) => Stage a -> Eff es a -> Eff es a
+    stage :: (Show a, Inspect :> es) => Stage a -> Eff es a -> Eff es a
     stage s m = do
       x <- m
-      send (Inspect s x)
-      case foldMap ($ x) (bool [] (lints s) enableLint) of
-        [] -> pure x
-        vs -> throwError (LintError (stageName s) vs)
+      send $ Inspect s x (foldMap ($ x) (lints s))
+      pure x
 
-    mOptimize :: (Error CompileError :> es, Fresh :> es, Inspect :> es, Log :> es) => K.Exp -> Eff es K.Exp
+    mOptimize :: (Fresh :> es, Inspect :> es, Log :> es) => K.Exp -> Eff es K.Exp
     mOptimize = go 1
       where
         go iter knorm

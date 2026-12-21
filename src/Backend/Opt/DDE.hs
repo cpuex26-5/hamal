@@ -1,6 +1,6 @@
 module Backend.Opt.DDE (deadDefElim) where
 
-import Backend.Asm (Block (..), FunDef (..), Inst (..), Program, Stmt (..), Terminator (..), mapBlocks, mapFunDefs, unwrapOp)
+import Backend.Asm (Block (..), FunDef (..), Inst (..), Program, Stmt (..), mapBlocks, mapFunDefs, unwrapOp)
 import Data.Bifoldable (biList)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
@@ -45,14 +45,7 @@ deadDefElimF fundef@FunDef {blocks} = mapBlocks elim fundef
         , Let _ inst <- body
         , hasEffect inst
         ]
-        <> concat
-          [ case term of
-              Jump _ xargs fargs -> xargs <> fargs
-              Br _ lhs rhs _ _ -> [unwrapOp lhs, unwrapOp rhs]
-              Ret r -> [unwrapOp r]
-              RetUnit; Halt -> []
-          | (_, Block {term}) <- M.toList blocks
-          ]
+        <> concat [biList term | (_, Block {term}) <- M.toList blocks]
 
     go = foldl' step
     step s var

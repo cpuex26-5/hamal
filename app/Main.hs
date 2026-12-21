@@ -6,8 +6,8 @@ import Data.ByteString.Builder (hPutBuilder)
 import Data.ByteString.Lazy.Char8 qualified as BS
 import Effectful (Eff, IOE, MonadIO (..), runEff, (:>))
 import Effectful.Dispatch.Dynamic (interpret_)
-import Effectful.Error.Static (runErrorNoCallStack)
-import Hamal (CompileError (..), Inspect (..), Stage (..), compile, stageName)
+import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
+import Hamal (CompileError (..), Config (Config), Inspect (..), Stage (..), compile, stageName)
 import Log (runLog)
 import Options (Options (..), optionsP)
 import Options.Applicative (execParser, fullDesc, helper, info, progDesc)
@@ -55,8 +55,8 @@ dumpName s = maybe name (\i -> name <> "-" <> show i) (iteration s) <.> "txt"
       Spill -> Nothing
       Color -> Nothing
 
-runInspect :: (IOE :> es) => Options -> Eff (Inspect : es) a -> Eff es a
-runInspect opts = interpret_ \(Inspect s x) ->
+runInspect :: (IOE :> es, Error CompileError :> es) => Options -> Eff (Inspect : es) a -> Eff es a
+runInspect opts = interpret_ \(Inspect s x violations) -> do
   when opts.dump . liftIO . withFile (dumpDir </> dumpName s) WriteMode $ \h -> case s of
     Parsed -> pSimple h x
     Typed -> pSimple h x
@@ -80,13 +80,15 @@ runInspect opts = interpret_ \(Inspect s x) ->
     BOptimized -> pCustom h x
     Spill -> pCustom h x
     Color -> pCustom h x
+  when (opts.lint && not (null violations)) $ throwError (LintError (stageName s) violations)
 
 main :: IO ()
 main = do
   opts <- execParser $ info (optionsP <**> helper) (fullDesc <> progDesc "Hamal: A MinCaml compiler written in Haskell.")
   when opts.dump $ removePathForcibly dumpDir *> createDirectoryIfMissing True dumpDir
   input <- BS.getContents
-  m <- runEff . runErrorNoCallStack @CompileError . runInspect opts . runLog opts.verbose . compile opts.lint opts.iter opts.inline $ input
+  let config = Config opts.iter opts.inline
+  m <- runEff . runErrorNoCallStack @CompileError . runInspect opts . runLog opts.verbose . compile config $ input
   case m of
     Left err -> pCustom stderr err >> exitFailure
     Right bb -> when opts.dump (withFile (dumpDir </> "emit.s") WriteMode (`hPutBuilder` bb)) *> hPutBuilder stdout bb
