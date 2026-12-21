@@ -88,7 +88,7 @@ data Inst (c :: RegClass) x f where
   Call :: Callee x -> [x] -> [f] -> Inst c x f
   Spill :: Slot -> Operand c x f -> Inst Void x f
   Reload :: Slot -> Inst c x f
-  Alloc :: UImm 12 -> Inst GPR x f
+  Alloc :: UImm 11 -> Inst GPR x f
   AllocDyn :: x -> Inst GPR x f
   -- GPR
   Li :: Int32 -> Inst GPR x f
