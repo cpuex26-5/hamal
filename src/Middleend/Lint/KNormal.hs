@@ -10,7 +10,7 @@ import Middleend.KNormal (Exp (..), FunBind (..), funType)
 universe :: Exp -> [Exp]
 universe e =
   e : case e of
-    (Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}; Jump {}) -> []
+    (Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> []
     If _ thn els -> universe thn <> universe els
     Let _ rhs body -> universe rhs <> universe body
     LetRec FunBind {rhs} body -> universe rhs <> universe body
@@ -28,7 +28,7 @@ uniqueBinding e = [Violation "rebound" u | (u, n) <- M.toList counts, n > (1 :: 
   where
     counts = M.fromListWith (+) [(b, 1) | b <- foldMap binders (universe e)]
     binders = \case
-      (Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}; Jump {}; If {}) -> []
+      (Lit {}; Var {}; PrimOp {}; App {}; Jump {}; If {}) -> []
       Let b _ _ -> [b]
       LetRec fb@FunBind {name, params} _ -> Binder name (funType fb) : params
       LetJoin fb@FunBind {name, params} _ -> Binder name (funType fb) : params
@@ -39,7 +39,7 @@ wellScoped = go S.empty
   where
     unbound env x = [Violation "unbound" x | not (x `S.member` env)]
     go env = \case
-      (Unit; Bool {}; Int {}; Float {}) -> []
+      Lit {} -> []
       Var x -> unbound env x
       PrimOp op -> concatMap (toList . unbound env) op
       App fun args -> concatMap (unbound env) (fun : args)
@@ -54,7 +54,7 @@ joinScoped :: Lint Exp
 joinScoped = go S.empty
   where
     go joins = \case
-      (Unit; Bool {}; Int {}; Float {}) -> []
+      Lit {} -> []
       Var x -> asValue [x]
       PrimOp op -> asValue (toList op)
       App fun args -> asValue (fun : args)

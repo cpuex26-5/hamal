@@ -1,7 +1,7 @@
 module Backend.Virtual (virtualify) where
 
 import Backend.Asm (Block (..), BlockId (..), Callee (..), FunDef (..), Inst (..), Operand (..), Program (..), RegClass (..), SingClass (..), SomeClass (..), Stmt (..), Terminator (..), expect)
-import Basic (Binder (..), Rel (..))
+import Basic (Binder (..), Lit (..), Rel (..))
 import Basic qualified as B
 import Data.Bool (bool)
 import Data.Foldable (for_, traverse_)
@@ -120,10 +120,11 @@ storeField base (name, c, offset) = case c of
 
 vExp :: (Fresh :> es, Reader Env :> es, Reader Statics :> es, Writer (Blocks r) :> es, State Body :> es) => SingClass c -> Cont es c r -> C.Exp -> Eff es (Terminator r Id Id)
 vExp c k = \case
-  C.Unit | Refl <- expect c SVoid -> deliverUnit k
-  C.Bool b | Refl <- expect c SGPR -> yield c k (Li (bool 0 1 b))
-  C.Int n | Refl <- expect c SGPR -> yield c k (Li n)
-  C.Float f | Refl <- expect c SFPR -> yield c k (FLi f)
+  C.Lit lit -> case lit of
+    Unit | Refl <- expect c SVoid -> deliverUnit k
+    Bool b | Refl <- expect c SGPR -> yield c k (Li (bool 0 1 b))
+    Int n | Refl <- expect c SGPR -> yield c k (Li n)
+    Float f | Refl <- expect c SFPR -> yield c k (FLi f)
   C.Var name -> case c of
     SVoid -> deliverUnit k
     SGPR -> deliver k (Gpr name)

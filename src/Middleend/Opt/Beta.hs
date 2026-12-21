@@ -15,7 +15,7 @@ betaConvert = runReader @Env M.empty . go
   where
     go :: (Log :> es, Reader Env :> es) => Exp -> Eff es Exp
     go = \case
-      e@(Unit; Bool {}; Int {}; Float {}) -> pure e
+      e@(Lit {}) -> pure e
       Var ident -> Var <$> beta ident
       PrimOp op -> PrimOp <$> traverse beta op
       App fun args -> App <$> beta fun <*> traverse beta args

@@ -18,7 +18,7 @@ inlining :: (Fresh :> es, Log :> es) => Int -> Exp -> Eff es Exp
 inlining threshold = runReader @Env M.empty . go
   where
     go = \case
-      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; Jump {}) -> pure e
+      e@(Lit {}; Var {}; PrimOp {}; Jump {}) -> pure e
       If cnd thn els -> If cnd <$> go thn <*> go els
       Let binder rhs body -> Let binder <$> go rhs <*> go body
       LetRec fb@FunBind {name, params, rhs} body -> do
@@ -39,7 +39,7 @@ inlining threshold = runReader @Env M.empty . go
 
     size :: Exp -> Int
     size = \case
-      (Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}; Jump {}) -> 1
+      (Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> 1
       If _ thn els -> size thn + size els + 1
       Let _ rhs body -> size rhs + size body + 1
       LetRec FunBind {rhs} body -> size rhs + size body + 1
@@ -48,7 +48,7 @@ inlining threshold = runReader @Env M.empty . go
 
 rename :: (Fresh :> es) => M.Map Id Id -> Exp -> Eff es Exp
 rename env = \case
-  e@(Unit; Bool {}; Int {}; Float {}) -> pure e
+  e@(Lit {}) -> pure e
   Var x -> pure $ Var (sub x)
   PrimOp op -> pure $ PrimOp (sub <$> op)
   App fun args -> pure $ App (sub fun) (sub <$> args)

@@ -22,7 +22,7 @@ commonSubexprElim :: Exp -> Eff es Exp
 commonSubexprElim = runReader @Env M.empty . go
   where
     go = \case
-      e@(Unit; Bool {}; Int {}; Float {}; Var {}; App {}; Jump {}) -> pure e
+      e@(Lit {}; Var {}; App {}; Jump {}) -> pure e
       e@(PrimOp op) ->
         asks (\env -> canonical op >>= (`M.lookup` env)) >>= \case
           Nothing -> pure e

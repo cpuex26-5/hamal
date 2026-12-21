@@ -81,8 +81,8 @@ import Name
 expr :: { Parsed }
   : simple_expr { $1 }
   | '-' expr %prec prec_unary_minus { case $2 of
-                                        ann :< Float float -> $1 <> ann :< Float (-float)
-                                        ann :< _           -> $1 <> ann :< PrimOp (Neg $2) }
+                                        ann :< Lit (Float float) -> $1 <> ann :< Lit (Float (-float))
+                                        ann :< _                 -> $1 <> ann :< PrimOp (Neg $2) }
   | '-.' expr %prec prec_unary_minus { $1 <> extract $2 :< PrimOp (FNeg $2) }
 
   | expr '+'  expr { extract $1 <> extract $3 :< PrimOp (Add $1 $3) }
@@ -120,10 +120,10 @@ expr :: { Parsed }
 
 simple_expr :: { Parsed }
   : '(' expr ')'                  { $2 }
-  | '(' ')'                       { $1 <> $2 :< Unit }
-  | bool                          { $1.span :< Bool $1.value }
-  | int                           { $1.span :< Int $1.value }
-  | float                         { $1.span :< Float $1.value }
+  | '(' ')'                       { $1 <> $2 :< Lit Unit }
+  | bool                          { $1.span :< Lit (Bool $1.value) }
+  | int                           { $1.span :< Lit (Int $1.value) }
+  | float                         { $1.span :< Lit (Float $1.value) }
   | ident                         { $1.span :< Var $1.value }
   | simple_expr '.' '(' expr ')'  { extract $1 <> $5 :< PrimOp (Get $1 $4) }
 

@@ -1,52 +1,40 @@
 module Middleend.Opt.ConstFold (constFold) where
 
-import Basic (Binder (..), Cmp (..), PrimOp (..), compareOf)
+import Basic (Binder (..), Cmp (..), Lit (..), PrimOp (..), compareOf)
 import Data.Bits (shiftL, shiftR, xor)
-import Data.Functor ((<&>))
-import Data.Int (Int32)
 import Data.Map.Strict qualified as M
-import Data.Maybe (fromMaybe)
 import Effectful (Eff)
 import Effectful.Reader.Static (asks, local, runReader)
 import Imm (UImm (..))
 import Middleend.KNormal (Exp (..))
 import Name (Id)
 
-data Value = VBool Bool | VInt Int32 | VFloat Float
-
-type Env = M.Map Id Value
+type Env = M.Map Id Lit
 
 constFold :: Exp -> Eff es Exp
 constFold = runReader @Env M.empty . go
   where
-    lookupM = asks . M.lookup
+    lookupM = asks @Env . M.lookup
 
     valueOf = \case
-      Bool b -> pure $ Just (VBool b)
-      Int n -> pure $ Just (VInt n)
-      Float f -> pure $ Just (VFloat f)
+      Lit lit -> pure $ Just lit
       Var x -> lookupM x
       _ -> pure Nothing
 
     go = \case
-      e@(Unit; Bool {}; Int {}; Float {}; App {}; Jump {}) -> pure e
-      e@(Var x) ->
-        lookupM x <&> \case
-          Just (VBool b) -> Bool b
-          Just (VInt n) -> Int n
-          Just (VFloat f) -> Float f
-          Nothing -> e
+      e@(Lit {}; App {}; Jump {}) -> pure e
+      e@(Var x) -> maybe e Lit <$> lookupM x
       e@(PrimOp op) -> do
         args <- traverse lookupM op
-        pure $ fromMaybe e (evalOp =<< sequenceA args)
+        pure $ maybe e Lit (evalOp =<< sequenceA args)
       If cnd thn els -> do
-        cnd' <- lookupM cnd <&> (>>= asBool)
+        cnd' <- lookupM cnd
         thn' <- go thn
         els' <- go els
         pure $ case cnd' of
-          Just True -> thn'
-          Just False -> els'
-          Nothing -> If cnd thn' els'
+          Just (Bool True) -> thn'
+          Just (Bool False) -> els'
+          _ -> If cnd thn' els'
       Let binder rhs body -> do
         rhs' <- go rhs
         val <- valueOf rhs'
@@ -55,42 +43,28 @@ constFold = runReader @Env M.empty . go
       LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
       LetTuple binders x body -> LetTuple binders x <$> go body
 
-asBool :: Value -> Maybe Bool
-asBool = \case
-  VBool b -> Just b
-  _ -> Nothing
-
-asInt :: Value -> Maybe Int32
-asInt = \case
-  VInt n -> Just n
-  _ -> Nothing
-
-asFloat :: Value -> Maybe Float
-asFloat = \case
-  VFloat f -> Just f
-  _ -> Nothing
-
-evalOp :: PrimOp Value -> Maybe Exp
+evalOp :: PrimOp Lit -> Maybe Lit
 evalOp = \case
-  Not b -> Bool . not <$> asBool b
-  Xor lhs rhs -> Bool <$> liftA2 xor (asBool lhs) (asBool rhs)
-  Neg i -> Int . negate <$> asInt i
-  Add lhs rhs -> Int <$> liftA2 (+) (asInt lhs) (asInt rhs)
-  Sub lhs rhs -> Int <$> liftA2 (-) (asInt lhs) (asInt rhs)
-  Slli i (UImm shamt) -> Int . (`shiftL` fromIntegral shamt) <$> asInt i
-  Srai i (UImm shamt) -> Int . (`shiftR` fromIntegral shamt) <$> asInt i
-  FNeg f -> Float . negate <$> asFloat f
-  FAdd lhs rhs -> Float <$> liftA2 (+) (asFloat lhs) (asFloat rhs)
-  FSub lhs rhs -> Float <$> liftA2 (-) (asFloat lhs) (asFloat rhs)
-  FMul lhs rhs -> Float <$> liftA2 (*) (asFloat lhs) (asFloat rhs)
-  FDiv lhs rhs -> Float <$> liftA2 (/) (asFloat lhs) (asFloat rhs)
-  FSqrt f -> Float . sqrt <$> asFloat f
-  FAbs f -> Float . abs <$> asFloat f
-  Floor f -> Float . (fromInteger . floor) <$> asFloat f
+  Not (Bool bool) -> Just $ Bool (not bool)
+  Xor (Bool lhs) (Bool rhs) -> Just $ Bool (lhs `xor` rhs)
+  Neg (Int int) -> Just $ Int (negate int)
+  Add (Int lhs) (Int rhs) -> Just $ Int (lhs + rhs)
+  Sub (Int lhs) (Int rhs) -> Just $ Int (lhs - rhs)
+  Slli (Int int) (UImm shamt) -> Just $ Int (int `shiftL` fromIntegral shamt)
+  Srai (Int int) (UImm shamt) -> Just $ Int (int `shiftR` fromIntegral shamt)
+  FNeg (Float float) -> Just $ Float (negate float)
+  FAdd (Float lhs) (Float rhs) -> Just $ Float (lhs + rhs)
+  FSub (Float lhs) (Float rhs) -> Just $ Float (lhs - rhs)
+  FMul (Float lhs) (Float rhs) -> Just $ Float (lhs * rhs)
+  FDiv (Float lhs) (Float rhs) -> Just $ Float (lhs / rhs)
+  FSqrt (Float float) -> Just $ Float (sqrt float)
+  FAbs (Float float) -> Just $ Float (abs float)
+  Floor (Float float) -> Just $ Float (fromInteger (floor float))
   Set cmp lhs rhs ->
-    Bool <$> case cmp of
-      ICmp rel -> compareOf rel <$> asInt lhs <*> asInt rhs
-      FCmp rel -> compareOf rel <$> asFloat lhs <*> asFloat rhs
-  FloatOfInt i -> Float . fromIntegral <$> asInt i
-  IntOfFloat f -> Int . round <$> asFloat f
-  (Tuple {}; Array {}; Get {}; Put {}; In {}; Out {}; Coerce {}) -> Nothing
+    Bool <$> case (cmp, lhs, rhs) of
+      (ICmp rel, Int l, Int r) -> Just $ compareOf rel l r
+      (FCmp rel, Float l, Float r) -> Just $ compareOf rel l r
+      _ -> Nothing
+  FloatOfInt (Int int) -> Just $ Float (fromIntegral int)
+  IntOfFloat (Float float) -> Just $ Int (round float)
+  _ -> Nothing

@@ -1,5 +1,6 @@
-module Type (TypeF (..), Type (..)) where
+module Type (TypeF (..), Type (..), typeOfLit) where
 
+import Basic qualified as B
 import Control.Monad (ap)
 import Data.Void (Void)
 import Prettyprinter (Doc, Pretty (..), concatWith, (<+>))
@@ -14,6 +15,13 @@ data TypeF v
   | Array (TypeF v)
   | Var v
   deriving stock (Show, Eq, Ord, Functor, Foldable, Traversable)
+
+typeOfLit :: B.Lit -> TypeF v
+typeOfLit = \case
+  B.Unit -> Unit
+  B.Bool {} -> Bool
+  B.Int {} -> Int
+  B.Float {} -> Float
 
 instance Applicative TypeF where
   pure = Var

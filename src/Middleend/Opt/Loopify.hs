@@ -12,7 +12,7 @@ import Name (Fresh, Id, refresh, refreshAnn)
 
 loopify :: (Fresh :> es, Log :> es) => Exp -> Eff es Exp
 loopify = \case
-  e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}; Jump {}) -> pure e
+  e@(Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> pure e
   If cnd thn els -> If cnd <$> loopify thn <*> loopify els
   Let binder rhs body -> Let binder <$> loopify rhs <*> loopify body
   LetRec fb@FunBind {name, params, rhs} body
@@ -44,7 +44,7 @@ loopify = \case
 allTailCalls :: Exp -> [(Id, [Id])]
 allTailCalls = \case
   App fun args -> [(fun, args)]
-  Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; Jump {} -> []
+  Lit {}; Var {}; PrimOp {}; Jump {} -> []
   If _ thn els -> allTailCalls thn <> allTailCalls els
   Let _ _ body -> allTailCalls body
   LetRec _ body -> allTailCalls body
@@ -56,7 +56,7 @@ tailToJoin filterJoinParams join = go
   where
     go = \case
       App _ args -> Jump join (filterJoinParams args)
-      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; Jump {}) -> e
+      e@(Lit {}; Var {}; PrimOp {}; Jump {}) -> e
       If cnd thn els -> If cnd (go thn) (go els)
       Let binder rhs body -> Let binder rhs (go body)
       LetRec fb body -> LetRec fb (go body)

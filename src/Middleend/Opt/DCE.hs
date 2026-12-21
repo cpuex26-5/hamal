@@ -8,7 +8,7 @@ import Middleend.KNormal (Exp (..), FunBind (..), freeVars)
 
 isPure :: Exp -> Bool
 isPure = \case
-  (Unit; Bool {}; Int {}; Float {}; Var {}) -> True
+  (Lit {}; Var {}) -> True
   (App {}; Jump {}) -> False
   PrimOp op -> isPureOp op
   If _ thn els -> isPure thn && isPure els
@@ -31,7 +31,7 @@ deadCodeElim = go
           pure body
 
     go = \case
-      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}; Jump {}) -> pure e
+      e@(Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> pure e
       If cnd thn els -> If cnd <$> go thn <*> go els
       Let binder rhs body -> do
         rhs' <- go rhs

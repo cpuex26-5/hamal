@@ -1,11 +1,10 @@
 module Middleend.KNormal (FunBind (..), Exp (..), kNormal, freeVars, funType) where
 
-import Basic (Binder (..), PrimOp (..))
+import Basic (Binder (..), Lit (..), PrimOp (..))
 import Control.Comonad (extract)
 import Control.Comonad.Cofree (Cofree (..))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Cont (ContT (..), evalContT)
-import Data.Int (Int32)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Effectful (Eff, (:>))
@@ -23,10 +22,7 @@ funType :: FunBind r -> Type
 funType FunBind {params, ret = Type cod} = Type (Fun [dom | Binder {ty = Type dom} <- params] cod)
 
 data Exp
-  = Unit
-  | Bool Bool
-  | Int Int32
-  | Float Float
+  = Lit Lit
   | Var Id
   | PrimOp (PrimOp Id)
   | App Id [Id]
@@ -40,10 +36,7 @@ data Exp
 
 instance Pretty Exp where
   pretty = \case
-    Unit -> "()"
-    Bool b -> pretty b
-    Int int -> pretty int
-    Float float -> pretty float
+    Lit lit -> pretty lit
     Var ident -> pretty ident
     PrimOp op -> pretty op
     App fun args -> hsep (pretty fun : (pretty <$> args))
@@ -58,7 +51,7 @@ instance Pretty Exp where
 
 freeVars :: Exp -> S.Set Id
 freeVars = \case
-  (Unit; Int {}; Float {}; Bool {}) -> S.empty
+  Lit {} -> S.empty
   Var ident -> S.singleton ident
   PrimOp op -> foldMap S.singleton op
   If cnd thn els -> S.singleton cnd <> freeVars thn <> freeVars els
@@ -84,10 +77,7 @@ kNormal = runReader (M.empty :: M.Map Symbol Id) . go
 
 go :: (Fresh :> es, Reader (M.Map Symbol Id) :> es) => S.Typed -> Eff es Exp
 go (_ :< t) = evalContT $ case t of
-  S.Unit -> pure Unit
-  S.Bool b -> pure $ Bool b
-  S.Int int -> pure $ Int int
-  S.Float float -> pure $ Float float
+  S.Lit lit -> pure $ Lit lit
   S.Cmp cmp lhs rhs -> do
     lhs' <- atomize lhs
     rhs' <- atomize rhs

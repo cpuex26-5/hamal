@@ -1,9 +1,8 @@
 module Middleend.Opt.Rematerialize (constRemat) where
 
-import Basic (Binder (..))
+import Basic (Binder (..), Lit (..))
 import Control.Monad (unless)
 import Data.Foldable (toList)
-import Data.Int (Int32)
 import Data.Map.Strict qualified as M
 import Data.Maybe (catMaybes)
 import Effectful (Eff, (:>))
@@ -11,28 +10,25 @@ import Effectful.Reader.Static (asks, local, runReader)
 import Log (Log, logMsg)
 import Middleend.KNormal (Exp (..), FunBind (..), freeVars)
 import Name (Fresh, Id, refresh)
+import Type (typeOfLit)
 import Type qualified as T
 
-data Value = VBool Bool | VInt Int32 | VFloat Float
-
-type VEnv = M.Map Id Value
+type LEnv = M.Map Id Lit
 
 type REnv = M.Map Id Id
 
 constRemat :: (Fresh :> es, Log :> es) => Exp -> Eff es Exp
-constRemat = runReader @REnv M.empty . runReader @VEnv M.empty . go
+constRemat = runReader @REnv M.empty . runReader @LEnv M.empty . go
   where
-    lookupM = asks @VEnv . M.lookup
+    lookupM = asks @LEnv . M.lookup
     rename x = asks @REnv (M.findWithDefault x x)
     valueOf = \case
-      Bool b -> pure $ Just (VBool b)
-      Int n -> pure $ Just (VInt n)
-      Float f -> pure $ Just (VFloat f)
+      Lit lit -> pure $ Just lit
       Var x -> lookupM x
       _ -> pure Nothing
 
     go = \case
-      e@(Unit; Bool {}; Int {}; Float {}) -> pure e
+      e@(Lit {}) -> pure e
       Var x -> Var <$> rename x
       PrimOp op -> PrimOp <$> traverse rename op
       App fun args -> App <$> rename fun <*> traverse rename args
@@ -53,11 +49,7 @@ constRemat = runReader @REnv M.empty . runReader @VEnv M.empty . go
         rhs' <- local @REnv (M.fromList renaming <>) (go rhs)
         let rhs'' =
               foldr
-                ( \(name, v) k -> case v of
-                    VBool b -> Let (Binder name (T.Type T.Bool)) (Bool b) k
-                    VInt n -> Let (Binder name (T.Type T.Int)) (Int n) k
-                    VFloat f -> Let (Binder name (T.Type T.Float)) (Float f) k
-                )
+                (\(name, lit) k -> Let (Binder name (T.Type (typeOfLit lit))) (Lit lit) k)
                 rhs'
                 [(new, value) | (_, new, value) <- remating]
         unless (null renaming) . logMsg $

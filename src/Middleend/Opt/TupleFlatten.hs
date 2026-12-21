@@ -17,7 +17,7 @@ unknownFun :: Exp -> S.Set Id
 unknownFun = go S.empty
   where
     go env = \case
-      (Unit; Bool {}; Int {}; Float {}) -> S.empty
+      Lit {} -> S.empty
       Var var -> S.singleton var
       PrimOp op -> S.fromList (toList op)
       App _ args -> S.fromList $ filter (`S.member` env) args
@@ -43,7 +43,7 @@ flattenArgs expr = runReader @Env M.empty (go expr)
     unknowns = unknownFun expr
     go :: (Log :> es, Fresh :> es, Reader Env :> es) => Exp -> Eff es Exp
     go = \case
-      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; Jump {}) -> pure e
+      e@(Lit {}; Var {}; PrimOp {}; Jump {}) -> pure e
       If cnd thn els -> If cnd <$> go thn <*> go els
       Let binder rhs body -> Let binder <$> go rhs <*> go body
       LetTuple binders rhs body -> LetTuple binders rhs <$> go body

@@ -13,7 +13,7 @@ knownConstructor :: Exp -> Eff es Exp
 knownConstructor = runReader @Env M.empty . go
   where
     go = \case
-      e@(Unit; Bool {}; Int {}; Float {}; Var {}; PrimOp {}; App {}; Jump {}) -> pure e
+      e@(Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> pure e
       If cnd thn els -> If cnd <$> go thn <*> go els
       Let binder rhs body -> case rhs of
         PrimOp (Tuple vars) -> Let binder <$> go rhs <*> local (M.insert binder.name vars) (go body)

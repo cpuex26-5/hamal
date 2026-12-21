@@ -1,11 +1,19 @@
-module Basic (PrimOp (..), Rel (..), Cmp (..), Binder (..), compareOf, negateRel) where
+module Basic (Lit (..), PrimOp (..), Rel (..), Cmp (..), Binder (..), compareOf, negateRel) where
 
 import Data.Bifunctor.TH (deriveBifoldable, deriveBifunctor, deriveBitraversable)
 import Data.Functor.Classes (Show1)
+import Data.Int (Int32)
 import GHC.Generics (Generic1)
 import Generic.Data (Generically1 (..))
 import Imm (UImm)
 import Prettyprinter (Pretty (..), tupled, (<+>))
+
+data Lit
+  = Unit
+  | Bool Bool
+  | Int Int32
+  | Float Float
+  deriving stock (Show, Eq, Ord)
 
 data PrimOp a
   = Not a
@@ -62,6 +70,13 @@ data Cmp = ICmp Rel | FCmp Rel
 
 data Binder n t = Binder {name :: n, ty :: t}
   deriving stock (Show, Eq, Ord, Functor, Foldable, Traversable)
+
+instance Pretty Lit where
+  pretty = \case
+    Unit -> "()"
+    Bool bool -> pretty bool
+    Int int -> pretty int
+    Float float -> pretty float
 
 instance (Pretty a) => Pretty (PrimOp a) where
   pretty = \case
