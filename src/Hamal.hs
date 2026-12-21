@@ -1,6 +1,5 @@
-module Hamal (Inspect (..), Stage (..), Config (..), compile, CompileError (..), stageName) where
+module Hamal (Inspect (..), Config (..), compile, CompileError (..)) where
 
-import Backend.Asm qualified as A
 import Backend.Color (color)
 import Backend.Emit (emit)
 import Backend.Lint.Asm (consistentNextUse, liftToProgram, matchingArity, noCriticalEdges, noEntryPreds, noSpillReload, ssaNormal)
@@ -19,14 +18,11 @@ import Effectful.Dispatch.Dynamic (send)
 import Effectful.Error.Static (Error, runErrorNoCallStackWith, throwError)
 import Frontend.Lexer (runAlex)
 import Frontend.Parser (parse)
-import Frontend.Syntax (Parsed, Typed)
 import Frontend.Typing (TypeError, typing)
-import Lint (Lint, Violation)
+import Lint (Violation)
 import Log (Log, logMsg)
 import Middleend.Closure (closureConvert)
-import Middleend.Closure qualified as C
 import Middleend.KNormal (kNormal)
-import Middleend.KNormal qualified as K
 import Middleend.Lint.Closure (closedFunDef, closedMain)
 import Middleend.Lint.KNormal (assocNormal, betaNormal, joinScoped, uniqueBinding, wellScoped)
 import Middleend.Opt.Assoc (assocLet)
@@ -38,60 +34,11 @@ import Middleend.Opt.Inline (inlining)
 import Middleend.Opt.KnownCon (knownConstructor)
 import Middleend.Opt.Loopify (loopify)
 import Middleend.Opt.Rematerialize (constRemat)
-import Name (Fresh, Id, runFresh)
+import Name (runFresh)
 import Prettyprinter (Pretty (..), line, viaShow, vsep, (<+>))
 
-data Stage a where
-  Parsed :: Stage Parsed
-  Typed :: Stage Typed
-  KNormal :: Stage K.Exp
-  TupleFlatten :: Int -> Stage K.Exp
-  Loopify :: Int -> Stage K.Exp
-  Inline :: Int -> Stage K.Exp
-  Beta :: Int -> Stage K.Exp
-  Assoc :: Int -> Stage K.Exp
-  KnownCon :: Int -> Stage K.Exp
-  CSE :: Int -> Stage K.Exp
-  ConstRemat :: Int -> Stage K.Exp
-  ConstFold :: Int -> Stage K.Exp
-  DCE :: Int -> Stage K.Exp
-  MOptimized :: Stage K.Exp
-  Closure :: Stage C.Program
-  Virtual :: Stage (A.Program Id Id)
-  FuseBranch :: Stage (A.Program Id Id)
-  Combine :: Stage (A.Program Id Id)
-  DDE :: Stage (A.Program Id Id)
-  BOptimized :: Stage (A.Program Id Id)
-  Spill :: Stage (A.Program Id Id)
-  Color :: Stage (A.Program (Id, A.XReg) (Id, A.FReg))
-
-stageName :: Stage a -> String
-stageName = \case
-  Parsed -> "parsed"
-  Typed -> "typed"
-  KNormal -> "knormal"
-  TupleFlatten {} -> "flatten"
-  Loopify {} -> "loopify"
-  Inline {} -> "inline"
-  Beta {} -> "beta"
-  Assoc {} -> "assoc"
-  KnownCon {} -> "knowncon"
-  CSE {} -> "cse"
-  ConstRemat {} -> "constremat"
-  ConstFold {} -> "constfold"
-  DCE {} -> "dce"
-  MOptimized -> "middle-optimized"
-  Closure -> "closure"
-  Virtual -> "virtual"
-  FuseBranch {} -> "fusebranch"
-  Combine {} -> "combine"
-  DDE {} -> "dde"
-  BOptimized -> "back-optimized"
-  Spill -> "spill"
-  Color -> "color"
-
 data Inspect :: Effect where
-  Inspect :: (Show a) => Stage a -> a -> ~[Violation] -> Inspect m ()
+  Inspect :: (Pretty a) => String -> a -> ~[Violation] -> Inspect m ()
 
 type instance DispatchOf Inspect = Dynamic
 
@@ -104,93 +51,52 @@ instance Pretty CompileError where
     TypeError err -> viaShow err
     LintError p vs -> "lint failed after" <+> pretty p <> line <> vsep (pretty <$> vs)
 
-lints :: Stage a -> [Lint a]
-lints s = invariants s <> postconditions s
-
-invariants :: Stage a -> [Lint a]
-invariants = \case
-  Parsed -> []
-  Typed -> []
-  KNormal -> kInvariants
-  TupleFlatten _ -> kInvariants
-  Loopify _ -> kInvariants
-  Inline _ -> kInvariants
-  Beta _ -> kInvariants
-  Assoc _ -> kInvariants
-  KnownCon _ -> kInvariants
-  CSE _ -> kInvariants
-  ConstRemat _ -> kInvariants
-  ConstFold _ -> kInvariants
-  DCE _ -> kInvariants
-  MOptimized -> kInvariants
-  Closure -> cInvariants
-  Virtual -> bInvariants
-  FuseBranch -> bInvariants
-  Combine -> bInvariants
-  DDE -> bInvariants
-  BOptimized -> bInvariants
-  Spill -> bInvariants
-  Color -> bInvariants
-  where
-    kInvariants = [uniqueBinding, wellScoped, joinScoped]
-    cInvariants = [closedFunDef, closedMain]
-    bInvariants = liftToProgram <$> [noEntryPreds, noCriticalEdges, matchingArity]
-
-postconditions :: Stage a -> [Lint a]
-postconditions = \case
-  Beta _ -> [betaNormal]
-  Assoc _ -> [assocNormal]
-  Virtual -> liftToProgram <$> [ssaNormal, noSpillReload, consistentNextUse]
-  Spill -> liftToProgram <$> [ssaNormal, consistentNextUse]
-  Color -> liftToProgram <$> [callingConvention . bimap snd snd, consistentAssignment]
-  _ -> []
-
 data Config = Config {iterLimit :: Int, inlineLimit :: Int}
 
 compile :: (Error CompileError :> es, Inspect :> es, Log :> es) => Config -> ByteString -> Eff es Builder
 compile Config {iterLimit, inlineLimit} input = runFresh do
-  syntax <- stage Parsed $ either (throwError . ParseError) pure (runAlex input parse)
-  typed <- stage Typed $ runErrorNoCallStackWith (throwError . TypeError) (typing syntax)
-  knorm <- stage KNormal $ kNormal typed
-  middle <- stage MOptimized $ mOptimize knorm
-  closure <- stage Closure $ closureConvert middle
-  virtual <- stage Virtual $ virtualify closure
-  back <- stage BOptimized $ bOptimize virtual
-  spilled <- stage Spill $ spill back
-  colored <- stage Color . pure $ color spilled
+  syntax <- stage "parsed" [] $ either (throwError . ParseError) pure (runAlex input parse)
+  typed <- stage "typed" [] $ runErrorNoCallStackWith (throwError . TypeError) (typing syntax)
+  knorm <- middle "knormal" [] $ kNormal typed
+  optimized <- middle "middle-optimized" [] $ mOptimize 1 knorm
+  closure <- stage "closure" [closedFunDef, closedMain] $ closureConvert optimized
+  virtual <- back "virtual" [ssaNormal, noSpillReload, consistentNextUse] $ virtualify closure
+  lowered <- back "back-optimized" [] $ bOptimize virtual
+  spilled <- back "spill" [ssaNormal, consistentNextUse] $ spill lowered
+  colored <- back "color" [callingConvention . bimap snd snd, consistentAssignment] . pure $ color spilled
   emit . bimap snd snd $ colored
   where
-    stage :: (Show a, Inspect :> es) => Stage a -> Eff es a -> Eff es a
-    stage s m = do
+    stage name lints m = do
       x <- m
-      send $ Inspect s x (foldMap ($ x) (lints s))
+      send $ Inspect name x (foldMap ($ x) lints)
       pure x
+    middle name posts = stage name ([uniqueBinding, wellScoped, joinScoped] <> posts)
+    back name posts = stage name (liftToProgram <$> [noEntryPreds, noCriticalEdges, matchingArity] <> posts)
 
-    mOptimize :: (Fresh :> es, Inspect :> es, Log :> es) => K.Exp -> Eff es K.Exp
-    mOptimize = go 1
+    mOptimize iter knorm
+      | iter > iterLimit = pure knorm
+      | otherwise = do
+          logMsg $ "iteration #" <> show iter
+          next <- foldM (\e (name, posts, pass) -> middle (name <> "-" <> show iter) posts (pass e)) knorm passes
+          if knorm == next then pure next else mOptimize (iter + 1) next
       where
-        go iter knorm
-          | iter > iterLimit = pure knorm
-          | otherwise = do
-              logMsg $ "iteration #" <> show iter
-              next <- foldM (\e (stg, pass) -> stage (stg iter) $ pass e) knorm passes
-              if knorm == next then pure next else go (iter + 1) next
         passes =
-          [ -- (TupleFlatten, flattenArgs)
-            (Inline, inlining inlineLimit)
-          , (Loopify, loopify)
-          , (Beta, betaConvert)
-          , (Assoc, pure . assocLet)
-          , (KnownCon, knownConstructor)
-          , (CSE, commonSubexprElim)
-          , (ConstRemat, constRemat)
-          , (ConstFold, constFold)
-          , (DCE, deadCodeElim)
+          [ -- ("flatten", [], flattenArgs)
+            ("inline", [], inlining inlineLimit)
+          , ("loopify", [], loopify)
+          , ("beta", [betaNormal], betaConvert)
+          , ("assoc", [assocNormal], pure . assocLet)
+          , ("knowncon", [], knownConstructor)
+          , ("cse", [], commonSubexprElim)
+          , ("constremat", [], constRemat)
+          , ("constfold", [], constFold)
+          , ("dce", [], deadCodeElim)
           ]
-    bOptimize virtual = foldM (\e (stg, pass) -> stage stg (pass e)) virtual passes
+
+    bOptimize virtual = foldM (\e (name, pass) -> back name [] (pass e)) virtual passes
       where
         passes =
-          [ (FuseBranch, pure . fuseCmpBranch)
-          , (Combine, combine)
-          , (DDE, pure . deadDefElim)
+          [ ("fusebranch", pure . fuseCmpBranch)
+          , ("combine", combine)
+          , ("dde", pure . deadDefElim)
           ]

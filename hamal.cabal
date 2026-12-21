@@ -130,7 +130,6 @@ executable hamal
     filepath,
     hamal,
     optparse-applicative,
-    pretty-simple,
 
   hs-source-dirs: app
 
