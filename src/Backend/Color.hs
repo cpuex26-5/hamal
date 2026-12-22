@@ -50,7 +50,9 @@ assign FunDef {entry, blocks} = foldl' assignBlock mempty (reversePostOrder entr
             prologue :: (Ord r) => Abi r -> [Occ] -> Bank r -> Bank r
             prologue abi params bank
               | bid == entry = foldr (uncurry defAt) bank (atArgs abi params)
-              | otherwise = foldr def bank params
+              | otherwise = foldr use argsIn params
+              where
+                argsIn = foldr def bank [occ {next = LiveOut} | occ <- params]
             busyFrom :: (Ord r) => M.Map Id r -> S.Set r
             busyFrom col = S.fromList $ M.elems $ M.restrictKeys col lin
 
