@@ -39,6 +39,7 @@ common defaults
     PatternSynonyms
     RecordWildCards
     StrictData
+    TypeAbstractions
     TypeFamilies
     ViewPatterns
 

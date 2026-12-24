@@ -1,6 +1,6 @@
 {-# LANGUAGE TemplateHaskell #-}
 
-module Backend.Asm (RegClass (..), SingClass (..), SomeClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..), expect, unwrapOp, operands, traverseFunDefs, mapFunDefs, traverseBlocks, mapBlocks) where
+module Backend.Asm (RegClass (..), SingClass (..), SomeClass (..), KnownClass (..), BlockId (..), Block (..), Callee (..), Slot (..), Stmt (..), Terminator (..), Operand (..), Inst (..), FunDef (..), Program (..), XReg (..), FReg (..), expect, unwrapOp, operands, traverseFunDefs, mapFunDefs, traverseBlocks, mapBlocks) where
 
 import Basic (Rel)
 import Buildable (Buildable (..))
@@ -27,8 +27,17 @@ data SingClass (c :: RegClass) where
   SFPR :: SingClass FPR
   SVoid :: SingClass Void
 
+class KnownClass (c :: RegClass) where
+  singClass :: SingClass c
+
+instance KnownClass GPR where singClass = SGPR
+
+instance KnownClass FPR where singClass = SFPR
+
+instance KnownClass Void where singClass = SVoid
+
 data SomeClass where
-  SomeClass :: SingClass c -> SomeClass
+  SomeClass :: (KnownClass c) => SingClass c -> SomeClass
 
 instance TestEquality SingClass where
   testEquality SGPR SGPR = Just Refl
