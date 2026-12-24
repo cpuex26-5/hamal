@@ -39,7 +39,6 @@ common defaults
     PatternSynonyms
     RecordWildCards
     StrictData
-    TemplateHaskell
     TypeFamilies
     ViewPatterns
 

@@ -1,3 +1,5 @@
+{-# LANGUAGE TemplateHaskell #-}
+
 module Frontend.Syntax (FunBind (..), ExpF (..), Parsed, Typed) where
 
 import Basic (Binder, Cmp, Lit, PrimOp)

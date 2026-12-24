@@ -1,3 +1,5 @@
+{-# LANGUAGE TemplateHaskell #-}
+
 module Basic (Lit (..), PrimOp (..), Rel (..), Cmp (..), Binder (..), compareOf, negateRel) where
 
 import Data.Bifunctor.TH (deriveBifoldable, deriveBifunctor, deriveBitraversable)
