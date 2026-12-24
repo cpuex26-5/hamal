@@ -37,13 +37,13 @@ uniqueBinding e = [Violation "rebound" u | (u, n) <- M.toList counts, n > (1 :: 
 wellScoped :: Lint Exp
 wellScoped = go S.empty
   where
-    unbound env x = [Violation "unbound" x | not (x `S.member` env)]
+    unbound env x = [Violation "unbound" x | x `S.notMember` env]
     go env = \case
       Lit {} -> []
       Var x -> unbound env x
-      PrimOp op -> concatMap (toList . unbound env) op
-      App fun args -> concatMap (unbound env) (fun : args)
-      Jump join args -> concatMap (unbound env) (join : args)
+      PrimOp op -> foldMap (unbound env) op
+      App fun args -> foldMap (unbound env) (fun : args)
+      Jump join args -> foldMap (unbound env) (join : args)
       If cnd thn els -> unbound env cnd <> go env thn <> go env els
       Let Binder {name} rhs body -> go env rhs <> go (S.insert name env) body
       LetRec FunBind {name, params, rhs} body -> go (S.fromList (name : ((.name) <$> params)) <> env) rhs <> go (S.insert name env) body

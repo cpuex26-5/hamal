@@ -173,7 +173,6 @@ infer (sspan :< expr) = case expr of
       , ("Array.make", Array () ())
       , ("sqrt", FSqrt ())
       , ("fabs", FAbs ())
-      , ("fabs", FAbs ())
       , ("floor", Floor ())
       , ("float_of_int", FloatOfInt ())
       , ("int_of_float", IntOfFloat ())

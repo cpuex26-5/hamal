@@ -2,7 +2,7 @@ module Log (Log, logMsg, runLog) where
 
 import Control.Monad (when)
 import Effectful (Dispatch (..), DispatchOf, Eff, Effect, IOE, liftIO, (:>))
-import Effectful.Dispatch.Dynamic (HasCallStack, interpret, send)
+import Effectful.Dispatch.Dynamic (HasCallStack, interpret_, send)
 import System.IO (hPutStrLn, stderr)
 
 data Log :: Effect where
@@ -14,5 +14,5 @@ logMsg :: (HasCallStack, Log :> es) => String -> Eff es ()
 logMsg = send . LogMsg
 
 runLog :: (IOE :> es) => Bool -> Eff (Log : es) a -> Eff es a
-runLog verbose = interpret $ \_ -> \case
-  LogMsg s -> when verbose $ liftIO (hPutStrLn stderr s)
+runLog verbose = interpret_ \(LogMsg s) ->
+  when verbose $ liftIO (hPutStrLn stderr s)

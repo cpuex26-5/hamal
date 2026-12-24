@@ -2,6 +2,7 @@ module Type (TypeF (..), Type (..), typeOfLit) where
 
 import Basic qualified as B
 import Control.Monad (ap)
+import Data.Function (applyWhen)
 import Data.Void (Void)
 import Prettyprinter (Doc, Pretty (..), concatWith, (<+>))
 
@@ -51,10 +52,8 @@ pTypeF prec = \case
   Bool -> "bool"
   Int -> "int"
   Float -> "float"
-  Tuple tys -> parensIf (prec > 1) $ concatWith (\a b -> a <+> "*" <+> b) (pTypeF 2 <$> tys)
-  Fun args ret -> parensIf (prec > 0) $ concatWith (\a b -> a <+> "->" <+> b) ((pTypeF 1 <$> args) <> [pTypeF 0 ret])
+  Tuple tys -> applyWhen (prec > 1) parens $ concatWith (\a b -> a <+> "*" <+> b) (pTypeF 2 <$> tys)
+  Fun args ret -> applyWhen (prec > 0) parens $ concatWith (\a b -> a <+> "->" <+> b) ((pTypeF 1 <$> args) <> [pTypeF 0 ret])
   Array ty -> pTypeF 2 ty <+> "array"
   where
-    parensIf requires doc = case requires of
-      True -> "(" <> doc <> ")"
-      False -> doc
+    parens doc = "(" <> doc <> ")"

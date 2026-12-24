@@ -144,13 +144,13 @@ data Program x f = Program
   }
   deriving stock (Show)
 
-traverseFunDefs :: (Monad m) => (FunDef x f -> m (FunDef x' f')) -> Program x f -> m (Program x' f')
+traverseFunDefs :: (Applicative m) => (FunDef x f -> m (FunDef x' f')) -> Program x f -> m (Program x' f')
 traverseFunDefs f Program {heapBase, fundefs, main} = Program heapBase <$> traverse f fundefs <*> f main
 
 mapFunDefs :: (FunDef x f -> FunDef x' f') -> Program x f -> Program x' f'
 mapFunDefs f = runIdentity . traverseFunDefs (pure . f)
 
-traverseBlocks :: (Monad m) => (forall r. Block r x f -> m (Block r x' f')) -> FunDef x f -> m (FunDef x' f')
+traverseBlocks :: (Applicative m) => (forall r. Block r x f -> m (Block r x' f')) -> FunDef x f -> m (FunDef x' f')
 traverseBlocks f FunDef {label, ret, entry, blocks} = FunDef label ret entry <$> traverse f blocks
 
 mapBlocks :: (forall r. Block r x f -> Block r x' f') -> FunDef x f -> FunDef x' f'

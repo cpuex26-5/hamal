@@ -8,13 +8,13 @@ import Data.ByteString.Builder qualified as BB
 import Data.Int (Int32)
 import Data.Proxy (Proxy (..))
 import GHC.TypeNats (KnownNat, Nat, natVal, type (+), type (-), type (<=), type (^))
-import Prettyprinter (Pretty (pretty))
+import Prettyprinter (Pretty)
 
 newtype SImm (n :: Nat) = MkSImm Int32
-  deriving newtype (Show, Eq, Ord)
+  deriving newtype (Show, Eq, Ord, Pretty)
 
 newtype UImm (n :: Nat) = MkUImm Int32
-  deriving newtype (Show, Eq, Ord)
+  deriving newtype (Show, Eq, Ord, Pretty)
 
 pattern SImm :: Int32 -> SImm n
 pattern SImm v <- MkSImm v
@@ -55,9 +55,3 @@ instance Buildable (SImm n) where
 
 instance Buildable (UImm n) where
   build (UImm imm) = BB.intDec (fromIntegral imm)
-
-instance Pretty (SImm n) where
-  pretty (SImm imm) = pretty imm
-
-instance Pretty (UImm n) where
-  pretty (UImm imm) = pretty imm

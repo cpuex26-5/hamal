@@ -1,6 +1,6 @@
 module Backend.Virtual (virtualify) where
 
-import Backend.Asm (Block (..), BlockId (..), Callee (..), FunDef (..), Inst (..), Operand (..), Program (..), RegClass (..), SingClass (..), SomeClass (..), Stmt (..), Terminator (..), expect)
+import Backend.Asm (Block (..), BlockId (..), Callee (..), FunDef (..), Inst (..), Operand (..), Program (..), RegClass (..), SingClass (..), SomeClass (..), Stmt (..), Terminator (..), expect, operands)
 import Basic (Binder (..), Lit (..), Rel (..))
 import Basic qualified as B
 import Data.Bool (bool)
@@ -147,16 +147,7 @@ vExp c k = \case
   C.If cnd thn els -> do
     tl <- freshBlock "then"
     el <- freshBlock "else"
-    k' <- case k of
-      (Return; Join {}) -> pure k
-      Bind dst suf -> do
-        j <- freshBlock "join"
-        let (xparams, fparams) = case dst of
-              Just (Gpr x) -> ([x], [])
-              Just (Fpr f) -> ([], [f])
-              Nothing -> ([], [])
-        block j xparams fparams suf
-        pure (Join j)
+    k' <- joinable k
     block tl [] [] (vExp c k' thn)
     block el [] [] (vExp c k' els)
     zero <- fresh "zero"
@@ -194,10 +185,7 @@ joinable :: (Fresh :> es, State Body :> es, Writer (Blocks r) :> es) => Cont es 
 joinable = \case
   Bind dst suf -> do
     join <- freshBlock "join"
-    let (xparams, fparams) = case dst of
-          Just (Gpr x) -> ([x], [])
-          Just (Fpr f) -> ([], [f])
-          Nothing -> ([], [])
+    let (xparams, fparams) = foldMap operands dst
     block join xparams fparams suf
     pure (Join join)
   k -> pure k

@@ -16,7 +16,7 @@ import Effectful.State.Static.Local (State, evalState, get, modify)
 import Imm (SImm (..), UImm (..), simm, uimm)
 import Name (Fresh, Id, fresh)
 
-traverseBlocksWithRPO :: (Monad m) => (forall r. Block r x f -> m (Block r x' f')) -> FunDef x f -> m (FunDef x' f')
+traverseBlocksWithRPO :: (Applicative m) => (forall r. Block r x f -> m (Block r x' f')) -> FunDef x f -> m (FunDef x' f')
 traverseBlocksWithRPO f FunDef {label, ret, entry, blocks} =
   FunDef label ret entry . M.fromList <$> traverse (\bid -> (bid,) <$> f (blocks M.! bid)) (reversePostOrder entry blocks)
 
