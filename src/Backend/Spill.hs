@@ -33,9 +33,9 @@ spillFun fb = case annotate fb of
       remats = foldMap (\Block {body} -> M.fromList [((.var) $ unwrapOp d, stmt) | stmt@(Let (Just d) inst) <- body, rematerializable inst]) blocks
 
       visit exits bid = do
-        let ins = meet [M.findWithDefault mempty p exits | p <- M.findWithDefault [] bid preds]
-        (block, out) <- insertReloads remats (lins M.! bid) ins (blocks M.! bid)
-        pure (M.insert bid out exits, (bid, block))
+        let linRegs = meet [M.findWithDefault mempty p exits | p <- M.findWithDefault [] bid preds]
+        (block, exit) <- insertReloads remats (lins M.! bid) linRegs (blocks M.! bid)
+        pure (M.insert bid exit exits, (bid, block))
       meet [] = mempty
       meet exits = foldl1' (\(x, f) (x', f') -> (agree x x', agree f f')) exits
       agree = MM.merge MM.dropMissing MM.dropMissing (MM.zipWithMaybeMatched (\_ a a' -> a <$ guard (a == a')))
@@ -62,11 +62,7 @@ insertReloads remats lin (xin, fin) Block {xparams, fparams, body, term} = evalS
   let (xws, fws) = displaceWss (operands term) bodyWss
       names = M.fromSet (\v -> M.findWithDefault v v cur) . M.keysSet
   pure
-    ( Block
-        ((.var) <$> xparams)
-        ((.var) <$> fparams)
-        (concat body' <> suffix)
-        term'
+    ( Block ((.var) <$> xparams) ((.var) <$> fparams) (concat body' <> suffix) term'
     , (names xws, names fws)
     )
   where
