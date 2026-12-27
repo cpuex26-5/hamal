@@ -1,7 +1,6 @@
 module Middleend.Closure (Closure (..), Exp (..), Captured (..), FunDef (..), Program (..), closureConvert, freeVars) where
 
 import Basic (Binder (..), Lit (..), PrimOp (..))
-import Control.Monad (forM)
 import Data.Bifunctor (second)
 import Data.Functor (($>))
 import Data.Int (Int32)
@@ -174,7 +173,7 @@ closureConvert kexp = do
     (heapBase, statics) = staticAlloc kexp
     known = knownFuns (M.keysSet statics) kexp
     with binder = M.insert binder.name binder.ty
-    lookupM name = M.findWithDefault (error $ "closure(unreachable): " <> show name) name
+    lookupBinder name = asks (Binder name . M.findWithDefault (error $ "closure(unreachable): " <> show name) name)
 
     go :: (Output FunDef :> es, Reader (M.Map Id Type) :> es, Log :> es) => K.Exp -> Eff es Exp
     go = \case
@@ -191,7 +190,7 @@ closureConvert kexp = do
         rhs' <- local (foldMap with (binder : params)) (go rhs)
         body' <- local (with binder) (go body)
         let fv = S.toList $ freeVars rhs' S.\\ M.keysSet statics S.\\ S.fromList (binder.name : ((.name) <$> params))
-        typedFv <- local (with binder) $ forM fv \nam -> asks (Binder nam . lookupM nam)
+        typedFv <- local (with binder) $ traverse lookupBinder fv
         if binder.name `S.member` freeVars body'
           then do
             logMsg $ "making closure: " <> show binder

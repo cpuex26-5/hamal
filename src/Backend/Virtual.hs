@@ -51,13 +51,13 @@ emit :: (State Body :> es) => Stmt Id Id -> Eff es ()
 emit s = modify (s :)
 
 block :: (State Body :> es, Writer (Blocks r) :> es) => BlockId -> [Id] -> [Id] -> Eff es (Terminator r Id Id) -> Eff es ()
-block label xparams fparams m = do
+block bid xparams fparams termM = do
   outer <- get @Body
   put @Body []
-  term <- m
+  term <- termM
   body <- get
   put outer
-  tell $ M.singleton label (Block xparams fparams (reverse body) term)
+  tell $ M.singleton bid (Block xparams fparams (reverse body) term)
 
 operand :: SingClass c -> Id -> Maybe (Operand c Id Id)
 operand c ident = case c of

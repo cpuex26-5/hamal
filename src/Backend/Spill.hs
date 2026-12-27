@@ -85,10 +85,10 @@ insertReloads remats inWss Block {xparams, fparams, body, term} = do
     biDisplace = biliftA2 (displaceWs xabi) (displaceWs fabi)
 
     reloadUses :: forall es. (State CurrentDef :> es, Fresh :> es) => ([Occ], [Occ]) -> (Workset, Workset) -> Eff es [Stmt Id Id]
-    reloadUses uses wss = (<>) <$> traverse (reload Gpr) xs <*> traverse (reload Fpr) fs
+    reloadUses biUses biWs = (<>) <$> traverse (reload Gpr) xs <*> traverse (reload Fpr) fs
       where
-        (xs, fs) = biliftA2 absent absent uses wss
-        absent occs ws = nubOrd [var | Occ {var} <- occs, var `M.notMember` ws]
+        (xs, fs) = biliftA2 absent absent biUses biWs
+        absent uses ws = nubOrd [var | Occ {var} <- uses, var `M.notMember` ws]
         reload :: (Id -> Operand c Id Id) -> Id -> Eff es (Stmt Id Id)
         reload op var = do
           var' <- refresh var
