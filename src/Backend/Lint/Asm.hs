@@ -1,7 +1,7 @@
 module Backend.Lint.Asm (liftToProgram, ssaNormal, noEntryPreds, noCriticalEdges, matchingArity, noSpillReload, consistentNextUse) where
 
 import Backend.Asm (Block (..), FunDef (..), Inst (..), Program (..), Stmt (..), Terminator (..))
-import Backend.Cfg (defsOf, dominators, predecessors, reversePostOrder, successors, upwardExposed)
+import Backend.Cfg (definitions, dominators, predecessors, reversePostOrder, successors, upwardExposedUses)
 import Backend.Liveness (NextUse (..), Occ (..), annotateBlock, liveIns, liveOut)
 import Data.Bifoldable (biList)
 import Data.Map.Strict qualified as M
@@ -17,16 +17,16 @@ ssaNormal FunDef {entry, blocks} = uniqueDefs <> defDominatesUse <> noDanglingTa
   where
     uniqueDefs =
       [ Violation "redefined" name
-      | (name, n) <- M.toList $ M.fromListWith (+) $ (,1 :: Int) <$> concatMap defsOf blocks
+      | (name, n) <- M.toList $ M.fromListWith (+) $ (,1 :: Int) <$> concatMap definitions blocks
       , n >= 2
       ]
 
-    visible = M.mapWithKey (\bid doms -> S.fromList $ concatMap defsOf $ M.restrictKeys blocks $ S.delete bid doms) (dominators entry blocks)
+    visible = M.mapWithKey (\bid doms -> S.fromList $ concatMap definitions $ M.restrictKeys blocks $ S.delete bid doms) (dominators entry blocks)
     defDominatesUse =
       [ Violation "undominated use" (bid, use)
       | (bid, block) <- M.toList blocks
       , let doms = visible M.! bid
-      , use <- S.toList (upwardExposed block)
+      , use <- S.toList (upwardExposedUses block)
       , use `S.notMember` doms
       ]
 

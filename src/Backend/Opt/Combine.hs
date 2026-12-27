@@ -1,8 +1,8 @@
 module Backend.Opt.Combine (combine) where
 
 import Affine (Affine (..), constant, scale, var)
-import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program, RegClass (..), Stmt (..), traverseFunDefs)
-import Backend.Cfg (reversePostOrder)
+import Backend.Asm (Block (..), Inst (..), Operand (..), Program, RegClass (..), Stmt (..), traverseFunDefs)
+import Backend.Cfg (traverseBlocksInRPO)
 import Data.Bifunctor (first)
 import Data.Bits (countTrailingZeros, shiftR, xor, (.&.))
 import Data.Bool (bool)
@@ -15,10 +15,6 @@ import Effectful (Eff, (:>))
 import Effectful.State.Static.Local (State, evalState, get, modify)
 import Imm (SImm (..), UImm (..), simm, uimm)
 import Name (Fresh, Id, fresh)
-
-traverseBlocksWithRPO :: (Applicative m) => (forall r. Block r x f -> m (Block r x' f')) -> FunDef x f -> m (FunDef x' f')
-traverseBlocksWithRPO f FunDef {label, ret, entry, blocks} =
-  FunDef label ret entry . M.fromList <$> traverse (\bid -> (bid,) <$> f (blocks M.! bid)) (reversePostOrder entry blocks)
 
 data Simple = Constant Int32 | Offset Id Int32
 
@@ -39,7 +35,7 @@ combine :: (Fresh :> es) => Program Id Id -> Eff es (Program Id Id)
 combine =
   traverseFunDefs $
     evalState @Env M.empty
-      . traverseBlocksWithRPO (\block -> do body <- concat <$> traverse combineStmt block.body; pure block {body})
+      . traverseBlocksInRPO (\block -> do body <- concat <$> traverse combineStmt block.body; pure block {body})
 
 combineStmt :: (State Env :> es, Fresh :> es) => Stmt Id Id -> Eff es [Stmt Id Id]
 combineStmt (Let dst inst) = do

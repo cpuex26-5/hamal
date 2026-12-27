@@ -8,6 +8,7 @@ import Backend.Opt.Combine (combine)
 import Backend.Opt.DDE (deadDefElim)
 import Backend.Opt.FuseCmpBranch (fuseCmpBranch)
 import Backend.Spill (spill)
+import Backend.Ssa (Orig (..), reconstruct)
 import Backend.Virtual (virtualify)
 import Control.Monad (foldM)
 import Data.Bifunctor (bimap)
@@ -62,8 +63,9 @@ compile Config {iterLimit, inlineLimit} input = runFresh do
   closure <- stage "closure" [closedFunDef, closedMain] $ closureConvert optimized
   virtual <- back "virtual" [ssaNormal, noSpillReload, consistentNextUse] $ virtualify closure
   lowered <- back "back-optimized" [] $ bOptimize virtual
-  spilled <- back "spill" [ssaNormal, consistentNextUse] $ spill lowered
-  colored <- back "color" [callingConvention . bimap snd snd, consistentAssignment] . pure $ color spilled
+  spilled <- back "spill" [] . pure $ spill lowered
+  reconstructed <- back "reconstruct" [ssaNormal, consistentNextUse] $ reconstruct spilled
+  colored <- back "color" [callingConvention . bimap snd snd, consistentAssignment] . pure $ color reconstructed
   emit . bimap snd snd $ colored
   where
     stage name lints m = do
