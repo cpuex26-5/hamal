@@ -5,6 +5,7 @@ import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program (.
 import Backend.Cfg (predecessors, reversePostOrder)
 import Backend.Liveness (NextUse (..), Occ (..), annotate, nextUseIns)
 import Control.Monad (guard)
+import Data.Biapplicative (biliftA2)
 import Data.Bifunctor (Bifunctor, bimap)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (foldl1', sortOn)
@@ -29,15 +30,17 @@ spillFun fb = case annotate fb of
     pure (FunDef label ret entry blocks')
     where
       preds = predecessors blocks
-      lins = nextUseIns fb
+      nextIns = nextUseIns fb
       remats = foldMap (\Block {body} -> M.fromList [((.var) $ unwrapOp d, stmt) | stmt@(Let (Just d) inst) <- body, rematerializable inst]) blocks
 
-      visit exits bid = do
-        let linRegs = meet [M.findWithDefault mempty p exits | p <- M.findWithDefault [] bid preds]
-        (block, exit) <- insertReloads remats (lins M.! bid) linRegs (blocks M.! bid)
+      visit exits bid = evalState @CurrentDef (uncurry (<>) regs) do
+        (block, exit) <- insertReloads remats inWss (blocks M.! bid)
         pure (M.insert bid exit exits, (bid, block))
+        where
+          regs = meet [M.findWithDefault mempty p exits | p <- M.findWithDefault [] bid preds]
+          inWss = biliftA2 M.intersection M.intersection (nextIns M.! bid) regs
       meet [] = mempty
-      meet exits = foldl1' (\(x, f) (x', f') -> (agree x x', agree f f')) exits
+      meet exits = foldl1' (biliftA2 agree agree) exits
       agree = MM.merge MM.dropMissing MM.dropMissing (MM.zipWithMaybeMatched (\_ a a' -> a <$ guard (a == a')))
 
       reloadedVars Block {body} = S.fromList [s | Let _ (Reload (SpillSlot s)) <- body]
@@ -52,18 +55,18 @@ type Workset = M.Map Id NextUse
 
 type CurrentDef = M.Map Id Id
 
-insertReloads :: (Fresh :> es) => M.Map Id (Stmt Occ Occ) -> M.Map Id NextUse -> (CurrentDef, CurrentDef) -> Block c Occ Occ -> Eff es (Block c Id Id, (CurrentDef, CurrentDef))
-insertReloads remats lin (xin, fin) Block {xparams, fparams, body, term} = evalState @CurrentDef (M.intersection (xin <> fin) lin) do
-  let paramWss = displaceWss (xparams, fparams) (M.intersection lin xin, M.intersection lin fin)
+insertReloads :: (Fresh :> es, State CurrentDef :> es) => M.Map Id (Stmt Occ Occ) -> (Workset, Workset) -> Block c Occ Occ -> Eff es (Block c Id Id, (CurrentDef, CurrentDef))
+insertReloads remats inWss Block {xparams, fparams, body, term} = do
+  let paramWss = biDisplace (xparams, fparams) inWss
   (bodyWss, body') <- mapAccumM step paramWss body
   suffix <- reloadUses (operands term) bodyWss
   term' <- renameOps term
   cur <- get
-  let (xws, fws) = displaceWss (operands term) bodyWss
+  let termWss = biDisplace (operands term) bodyWss
       names = M.fromSet (\v -> M.findWithDefault v v cur) . M.keysSet
   pure
     ( Block ((.var) <$> xparams) ((.var) <$> fparams) (concat body' <> suffix) term'
-    , (names xws, names fws)
+    , bimap names names termWss
     )
   where
     step wss (Let dst inst)
@@ -71,23 +74,21 @@ insertReloads remats lin (xin, fin) Block {xparams, fparams, body, term} = evalS
       | otherwise = do
           pre <- reloadUses (operands inst) wss
           inst' <- renameOps inst
-          let used = displaceWss (operands inst) wss
+          let used = biDisplace (operands inst) wss
               live = case inst of
-                Call {} -> (M.empty, M.empty)
+                Call {} -> mempty
                 _ -> used
           pure
-            ( displaceWss (foldMap operands dst) live
+            ( biDisplace (foldMap operands dst) live
             , pre <> [Let (bimap (.var) (.var) <$> dst) inst']
             )
-    displaceWss (xuses, fuses) (xws, fws) = (displaceWs xabi xuses xws, displaceWs fabi fuses fws)
+    biDisplace = biliftA2 (displaceWs xabi) (displaceWs fabi)
 
     reloadUses :: forall es. (State CurrentDef :> es, Fresh :> es) => ([Occ], [Occ]) -> (Workset, Workset) -> Eff es [Stmt Id Id]
-    reloadUses (xuses, fuses) (xws, fws) =
-      (<>)
-        <$> traverse (reload Gpr) (absent xuses xws)
-        <*> traverse (reload Fpr) (absent fuses fws)
+    reloadUses uses wss = (<>) <$> traverse (reload Gpr) xs <*> traverse (reload Fpr) fs
       where
-        absent uses ws = nubOrd [var | Occ {var} <- uses, var `M.notMember` ws]
+        (xs, fs) = biliftA2 absent absent uses wss
+        absent occs ws = nubOrd [var | Occ {var} <- occs, var `M.notMember` ws]
         reload :: (Id -> Operand c Id Id) -> Id -> Eff es (Stmt Id Id)
         reload op var = do
           var' <- refresh var

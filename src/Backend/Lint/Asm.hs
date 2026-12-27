@@ -78,10 +78,14 @@ noSpillReload FunDef {blocks} =
 
 consistentNextUse :: Lint (FunDef Id Id)
 consistentNextUse FunDef {entry, blocks} =
-  [Violation "live-in at entry" (S.toList lin) | let lin = ins M.! entry, not (S.null lin)]
+  [ Violation "live-in at entry" (S.toList ins)
+  | let (xins, fins) = lins M.! entry
+        ins = xins <> fins
+  , not (S.null ins)
+  ]
     <> concatMap check (M.toList blocks)
   where
-    ins = liveIns blocks
+    lins = liveIns blocks
 
     check (bid, block) =
       [ Violation "inconsistent next use" (bid, var, pos, next, expect pos var)
@@ -90,13 +94,13 @@ consistentNextUse FunDef {entry, blocks} =
       , next /= expect pos var
       ]
       where
-        lout = liveOut ins block
+        lout = liveOut lins block
         sites = sitesOf (annotateBlock lout block)
         useAt = M.fromListWith (flip (<>)) [(var, [pos]) | (pos, _, uses) <- sites, Occ {var} <- uses]
         expect pos var = case dropWhile (<= pos) (M.findWithDefault [] var useAt) of
           q : _ -> At q
           []
-            | var `S.member` lout -> LiveOut
+            | var `S.member` uncurry (<>) lout -> LiveOut
             | otherwise -> Never
 
 -- | [(pos, defs, uses)]

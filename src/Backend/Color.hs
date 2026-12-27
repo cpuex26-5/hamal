@@ -39,12 +39,12 @@ assign FunDef {entry, blocks} = foldl' assignBlock mempty (reversePostOrder entr
 
     assignBlock Coloring {xcol, fcol} bid = Coloring xbank.col fbank.col
       where
-        lin = lins M.! bid
+        (xins, fins) = lins M.! bid
         Block {xparams, fparams, body} = blocks M.! bid
 
         banks =
-          ( prologue xabi xparams (Bank xabi xcol (busyFrom xcol))
-          , prologue fabi fparams (Bank fabi fcol (busyFrom fcol))
+          ( prologue xabi xparams (Bank xabi xcol (S.map (xcol M.!) xins))
+          , prologue fabi fparams (Bank fabi fcol (S.map (fcol M.!) fins))
           )
           where
             prologue :: (Ord r) => Abi r -> [Occ] -> Bank r -> Bank r
@@ -53,8 +53,6 @@ assign FunDef {entry, blocks} = foldl' assignBlock mempty (reversePostOrder entr
               | otherwise = foldr use argsIn params
               where
                 argsIn = foldr def bank [occ {next = LiveOut} | occ <- params]
-            busyFrom :: (Ord r) => M.Map Id r -> S.Set r
-            busyFrom col = S.fromList $ M.elems $ M.restrictKeys col lin
 
         (xbank, fbank) = foldl' assignStmt banks body
 
