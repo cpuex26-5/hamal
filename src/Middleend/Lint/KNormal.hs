@@ -16,7 +16,7 @@ betaNormal e = [Violation "let-bound var" b.name | Let b (Var _) _ <- universe e
 uniqueBinding :: Lint Exp
 uniqueBinding e = [Violation "rebound" u | (u, n) <- M.toList counts, n > (1 :: Int)]
   where
-    counts = M.fromListWith (+) [(b, 1) | b <- foldMap binders (universe e)]
+    counts = M.fromListWith (+) [(name, 1) | Binder {name} <- foldMap binders (universe e)]
     binders = \case
       (Lit {}; Var {}; PrimOp {}; App {}; Jump {}; If {}) -> []
       Let b _ _ -> [b]

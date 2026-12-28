@@ -1,4 +1,4 @@
-module Middleend.Closure (Closure (..), Exp (..), Captured (..), FunDef (..), Program (..), closureConvert, freeVars) where
+module Middleend.Closure (Exp (..), FunDef (..), Program (..), closureConvert, freeVars) where
 
 import Basic (Binder (..), Lit (..), PrimOp (..))
 import Data.Bifunctor (second)
@@ -10,24 +10,14 @@ import Data.Set qualified as S
 import Data.Traversable (mapAccumL)
 import Effectful (Eff, (:>))
 import Effectful.Output.Static.Local.List (Output, output, runOutput)
-import Effectful.Reader.Static (Reader, asks, local, runReader)
 import Fixpoint (fixpoint)
 import Log (Log, logMsg)
-import Middleend.KNormal (FunBind (..))
+import Middleend.KNormal (FunBind (..), universe)
 import Middleend.KNormal qualified as K
 import Name (Id, Label (Local))
 import Pretty qualified as P
 import Prettyprinter (Pretty (..), group, hardline, hsep, nest, parens, tupled, vsep, (<+>))
 import Type (Type)
-
-data Closure = Closure
-  { entry :: Label
-  , actualFv :: [Binder Id Type]
-  }
-  deriving stock (Eq, Show)
-
-instance Pretty Closure where
-  pretty Closure {entry, actualFv} = "closure" <+> pretty entry <+> P.braced (pretty . (.name) <$> actualFv)
 
 data Exp
   = Lit Lit
@@ -35,54 +25,22 @@ data Exp
   | PrimOp (PrimOp Id)
   | AppDir Label [Id]
   | AppCls Id [Id]
+  | MakeCls Label [Id]
   | Jump Id [Id]
   | If Id Exp Exp
   | Let (Binder Id Type) Exp Exp
-  | LetCls (Binder Id Type) Closure Exp
+  | LetCls [Binder Id Type] Id Exp
   | LetJoin (FunBind Exp) Exp
   | LetTuple [Binder Id Type] Id Exp
-  deriving stock (Eq, Show)
-
-instance Pretty Exp where
-  pretty = \case
-    Lit lit -> pretty lit
-    Var ident -> pretty ident
-    PrimOp op -> pretty op
-    AppDir fun args -> hsep (pretty fun : (pretty <$> args))
-    AppCls fun args -> hsep (pretty fun : (pretty <$> args))
-    Jump j args -> hsep ("jump" : P.target j : (pretty <$> args))
-    If cnd thn els -> P.ifThenElse (pretty cnd) (pretty thn) (pretty els)
-    Let binder rhs body -> P.letIn (pretty binder) (pretty rhs) (pretty body)
-    LetCls binder closure body -> P.letIn (pretty binder) (pretty closure) (pretty body)
-    LetJoin FunBind {name, params, ret, rhs} body ->
-      P.letFun "let join" (P.target name) (parens . pretty <$> params) (pretty ret) (pretty rhs) (pretty body)
-    LetTuple binders rhs body -> P.letIn (tupled (pretty <$> binders)) (pretty rhs) (pretty body)
-
-data Captured = Captured
-  { self :: Id
-  , formalFv :: [Binder Id Type]
-  }
   deriving stock (Eq, Show)
 
 data FunDef = FunDef
   { name :: Id
   , params :: [Binder Id Type]
-  , captured :: Maybe Captured
   , ret :: Type
   , rhs :: Exp
   }
   deriving stock (Eq, Show)
-
-instance Pretty FunDef where
-  pretty FunDef {name, params, captured, ret, rhs} = nest 2 (header <> hardline <> pretty rhs)
-    where
-      header =
-        group . nest 2 $
-          vsep
-            [ "fundef" <+> pretty name
-            , P.braced (pretty <$> maybe [] (.formalFv) captured) <+> ":" <+> pretty ret
-            , hsep (parens . pretty <$> params) <+> "="
-            ]
 
 data Program = Program
   { statics :: M.Map Id Int32
@@ -92,15 +50,6 @@ data Program = Program
   }
   deriving stock (Eq, Show)
 
-instance Pretty Program where
-  pretty Program {statics, fundefs, main} =
-    P.paragraphs $
-      [vsep (static <$> sortOn snd (M.toList statics)) | not (M.null statics)]
-        <> (pretty <$> fundefs)
-        <> [nest 2 ("main =" <> hardline <> pretty main)]
-    where
-      static (ident, addr) = "static" <+> pretty ident <+> "=" <+> pretty addr
-
 freeVars :: Exp -> S.Set Id
 freeVars = \case
   Lit {} -> S.empty
@@ -108,10 +57,11 @@ freeVars = \case
   PrimOp op -> foldMap S.singleton op
   AppDir _ args -> S.fromList args
   AppCls cls args -> S.fromList $ cls : args
+  MakeCls _ captured -> S.fromList captured
   Jump join args -> S.fromList $ join : args
   If cnd thn els -> S.singleton cnd <> freeVars thn <> freeVars els
   Let binder rhs body -> S.delete binder.name (freeVars rhs <> freeVars body)
-  LetCls Binder {name} Closure {actualFv} body -> S.delete name (S.fromList ((.name) <$> actualFv) <> freeVars body)
+  LetCls binders cls body -> S.singleton cls <> freeVars body S.\\ S.fromList ((.name) <$> binders)
   LetJoin FunBind {name, params, rhs} body -> (freeVars rhs S.\\ S.fromList (name : ((.name) <$> params))) <> S.delete name (freeVars body)
   LetTuple binders rhs body -> (S.singleton rhs <> freeVars body) S.\\ S.fromList ((.name) <$> binders)
 
@@ -163,19 +113,24 @@ staticAlloc = second M.fromList . mapAccumL (\offset (ident, size) -> (offset + 
       K.LetJoin _ body -> go consts body
       K.LetTuple _ _ body -> go consts body
 
-type Env = M.Map Id Type
-
 closureConvert :: (Log :> es) => K.Exp -> Eff es Program
 closureConvert kexp = do
-  (main, fundefs) <- runOutput $ runReader @Env M.empty $ go kexp
+  (main, fundefs) <- runOutput $ go kexp
   pure $ Program statics heapBase fundefs main
   where
     (heapBase, statics) = staticAlloc kexp
     known = knownFuns (M.keysSet statics) kexp
-    with binder = M.insert binder.name binder.ty
-    lookupBinder name = asks (Binder name . M.findWithDefault (error $ "closure(unreachable): " <> show name) name)
 
-    go :: (Output FunDef :> es, Reader (M.Map Id Type) :> es, Log :> es) => K.Exp -> Eff es Exp
+    env = M.fromList [(name, ty) | e <- universe kexp, Binder {name, ty} <- binders e]
+      where
+        binders = \case
+          (K.Lit {}; K.Var {}; K.PrimOp {}; K.App {}; K.Jump {}; K.If {}) -> []
+          K.Let b _ _ -> [b]
+          K.LetRec fb@FunBind {name, params} _ -> Binder name (K.funType fb) : params
+          K.LetJoin fb@FunBind {name, params} _ -> Binder name (K.funType fb) : params
+          K.LetTuple bs _ _ -> bs
+
+    go :: (Output FunDef :> es, Log :> es) => K.Exp -> Eff es Exp
     go = \case
       K.Lit lit -> pure $ Lit lit
       K.Var ident -> pure $ Var ident
@@ -184,23 +139,61 @@ closureConvert kexp = do
       K.App fun args -> pure $ AppCls fun args
       K.Jump join args -> pure $ Jump join args
       K.If cnd thn els -> If cnd <$> go thn <*> go els
-      K.Let binder rhs body -> Let binder <$> go rhs <*> local (with binder) (go body)
+      K.Let binder rhs body -> Let binder <$> go rhs <*> go body
+      K.LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
+      K.LetTuple binders rhs body -> LetTuple binders rhs <$> go body
       K.LetRec fb@FunBind {name, params, ret, rhs} body -> do
         let binder = Binder name (K.funType fb)
-        rhs' <- local (foldMap with (binder : params)) (go rhs)
-        body' <- local (with binder) (go body)
-        let fv = S.toList $ freeVars rhs' S.\\ M.keysSet statics S.\\ S.fromList (binder.name : ((.name) <$> params))
-        typedFv <- local (with binder) $ traverse lookupBinder fv
-        if binder.name `S.member` freeVars body'
+        rhs' <- go rhs
+        body' <- go body
+        let fv = S.toList $ freeVars rhs' S.\\ M.keysSet statics S.\\ S.fromList (name : ((.name) <$> params))
+        if name `S.member` known
+          then
+            output $ FunDef {name, params, ret, rhs = rhs'}
+          else do
+            let self = Binder name (K.funType fb)
+            let captured = (\n -> Binder n (env M.! n)) <$> fv
+            output $ FunDef {name, params = params <> [self], ret, rhs = LetCls captured name rhs'}
+        if name `S.member` freeVars body'
           then do
             logMsg $ "making closure: " <> show binder
-            output $ FunDef {name, params, captured = Just (Captured binder.name typedFv), ret, rhs = rhs'}
-            pure $ LetCls binder Closure {entry = Local binder.name, actualFv = typedFv} body'
+            pure $ Let binder (MakeCls (Local name) fv) body'
           else do
             logMsg $ "eliminating closure: " <> show binder
-            output $ FunDef {name, params, captured = Nothing, ret, rhs = rhs'}
             pure body'
-      K.LetJoin FunBind {name, params, ret, rhs} body -> do
-        rhs' <- local (foldMap with params) (go rhs)
-        LetJoin FunBind {name, params, ret, rhs = rhs'} <$> go body
-      K.LetTuple binders rhs body -> LetTuple binders rhs <$> local (foldMap with binders) (go body)
+
+instance Pretty Exp where
+  pretty = \case
+    Lit lit -> pretty lit
+    Var ident -> pretty ident
+    PrimOp op -> pretty op
+    AppDir fun args -> hsep (pretty fun : (pretty <$> args))
+    AppCls fun args -> hsep (pretty fun : (pretty <$> args))
+    MakeCls cls captured -> "closure" <+> pretty cls <+> P.braced (pretty <$> captured)
+    Jump j args -> hsep ("jump" : P.target j : (pretty <$> args))
+    If cnd thn els -> P.ifThenElse (pretty cnd) (pretty thn) (pretty els)
+    Let binder rhs body -> P.letIn (pretty binder) (pretty rhs) (pretty body)
+    LetCls binders closure body -> P.letIn (P.braced (pretty <$> binders)) (pretty closure) (pretty body)
+    LetJoin FunBind {name, params, ret, rhs} body ->
+      P.letFun "let join" (P.target name) (parens . pretty <$> params) (pretty ret) (pretty rhs) (pretty body)
+    LetTuple binders rhs body -> P.letIn (tupled (pretty <$> binders)) (pretty rhs) (pretty body)
+
+instance Pretty FunDef where
+  pretty FunDef {name, params, ret, rhs} = nest 2 (header <> hardline <> pretty rhs)
+    where
+      header =
+        group . nest 2 $
+          vsep
+            [ "fundef" <+> pretty name
+            , ":" <+> pretty ret
+            , hsep (parens . pretty <$> params) <+> "="
+            ]
+
+instance Pretty Program where
+  pretty Program {statics, fundefs, main} =
+    P.paragraphs $
+      [vsep (static <$> sortOn snd (M.toList statics)) | not (M.null statics)]
+        <> (pretty <$> fundefs)
+        <> [nest 2 ("main =" <> hardline <> pretty main)]
+    where
+      static (ident, addr) = "static" <+> pretty ident <+> "=" <+> pretty addr

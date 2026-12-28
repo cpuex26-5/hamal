@@ -8,7 +8,7 @@ import Data.Foldable (for_, traverse_)
 import Data.Functor ((<&>))
 import Data.Int (Int32)
 import Data.Map.Strict qualified as M
-import Data.Maybe (fromMaybe, maybeToList)
+import Data.Maybe (fromMaybe)
 import Data.Type.Equality ((:~:) (Refl))
 import Data.Word (Word32)
 import Effectful (Eff, (:>))
@@ -16,7 +16,7 @@ import Effectful.Reader.Static (Reader, asks, local, runReader)
 import Effectful.State.Static.Local (State, get, modify, put, runState)
 import Effectful.Writer.Static.Local (Writer, execWriter, tell)
 import Imm (SImm (..), simm, slit, uimm, ulit)
-import Middleend.Closure (Captured (..), Closure (..), freeVars)
+import Middleend.Closure (freeVars)
 import Middleend.Closure qualified as C
 import Middleend.KNormal (FunBind (..))
 import Name (Fresh, Id, Label (..), Symbol, fresh)
@@ -146,6 +146,13 @@ vExp k = \case
     code <- fresh "code"
     emit $ Let (Just (Gpr code)) (Lw (slit 0) closure)
     yield k (Call (Indirect code) (xargs <> [closure]) fargs)
+  C.MakeCls entry fv -> withDst "cls" k \cls -> do
+    code <- fresh "code"
+    classes <- traverse classOfVar fv
+    allocate cls (4 * fromIntegral (length fv) + 4)
+    emit $ Let (Just (Gpr code)) (La entry)
+    emit $ Let Nothing (Store (Gpr code) (slit 0) cls)
+    traverse_ (storeField cls) (zip3 fv classes (wordOffset <$> [1 ..]))
   C.Jump join args -> do
     cargs <- traverse (\arg -> (arg,) <$> classOfVar arg) args
     let (xargs, fargs) = partitionByClass cargs
@@ -162,22 +169,18 @@ vExp k = \case
   C.Let binder rhs body | SomeClass c' <- classOf binder.ty -> do
     let body' = local (M.insert binder.name (SomeClass c')) (vExp k body)
     vExp (Bind (operand c' binder.name) body') rhs
-  C.LetTuple binders rhs body -> do
-    traverse_ (loadField rhs) [field | field@(Binder {name}, _) <- zip binders (wordOffset <$> [0 ..]), name `elem` freeVars body]
-    local (M.fromList [(b.name, classOf b.ty) | b <- binders] <>) (vExp k body)
-  C.LetCls binder Closure {entry, actualFv} body -> do
-    code <- fresh "code"
-    allocate binder.name (4 * fromIntegral (length actualFv) + 4)
-    emit $ Let (operand SGPR code) (La entry)
-    emit $ Let Nothing (Store (Gpr code) (slit 0) binder.name)
-    traverse_ (storeField binder.name) (zipWith (\fv offset -> (fv.name, classOf fv.ty, offset)) actualFv (wordOffset <$> [1 ..]))
-    local (M.insert binder.name (SomeClass SGPR)) (vExp k body)
+  C.LetCls binders cls body -> unpack 1 cls binders body
+  C.LetTuple binders rhs body -> unpack 0 rhs binders body
   C.LetJoin FunBind {name, params, rhs} body -> do
     k' <- joinable k
     let cparams = [(p.name, classOf p.ty) | p <- params]
         (xparams, fparams) = partitionByClass cparams
     block (BlockId name) xparams fparams (local (M.fromList cparams <>) (vExp k' rhs))
     vExp k' body
+  where
+    unpack first base binders body = do
+      traverse_ (loadField base) [field | field@(Binder {name}, _) <- zip binders (wordOffset <$> [first ..]), name `elem` freeVars body]
+      local (M.fromList [(b.name, classOf b.ty) | b <- binders] <>) (vExp k body)
 
 allocate :: (State Body :> es, Fresh :> es) => Id -> Int32 -> Eff es ()
 allocate dst size = case uimm size of
@@ -307,21 +310,16 @@ evalBody m =
     _ -> error $ "unreachable(evalBody): remain stmts" <> show s'
 
 vFunc :: (Fresh :> es, Reader Statics :> es) => C.FunDef -> Eff es (FunDef Id Id)
-vFunc C.FunDef {name, params, captured, ret, rhs} | SomeClass @c cret <- classOf ret = do
+vFunc C.FunDef {name, params, ret, rhs} | SomeClass @c cret <- classOf ret = do
   statics <- M.toList <$> asks @Statics (`M.restrictKeys` freeVars rhs)
-  let formalFv = maybe [] (.formalFv) captured
-      selfL = maybeToList ((.self) <$> captured)
-      env =
-        M.fromList $
-          [(self, SomeClass SGPR) | self <- selfL]
-            <> [(b.name, classOf b.ty) | b <- params <> formalFv]
-            <> [(static, SomeClass SGPR) | (static, _) <- statics]
-      (xparams, fparams) = partitionByClass [(b.name, classOf b.ty) | b <- params]
+  let
+    cparams = [(b.name, classOf b.ty) | b <- params]
+    (xparams, fparams) = partitionByClass cparams
+    env = M.fromList $ cparams <> [(static, SomeClass SGPR) | (static, _) <- statics]
   entry <- freshBlock "entry"
   blocks <-
     execWriter . runReader env . evalBody $
-      block entry (xparams <> selfL) fparams do
-        traverse_ (loadField name) (zip formalFv (wordOffset <$> [1 ..]))
+      block entry xparams fparams do
         for_ statics \(static, SImm addr) ->
           emit $ Let (Just (Gpr static)) (Li addr)
         vExp @c Return rhs
