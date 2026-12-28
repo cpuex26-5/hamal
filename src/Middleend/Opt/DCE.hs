@@ -4,7 +4,7 @@ import Basic (Binder (..), PrimOp (..))
 import Data.Set qualified as S
 import Effectful (Eff, (:>))
 import Log (Log, logMsg)
-import Middleend.KNormal (Exp (..), FunBind (..), freeVars)
+import Middleend.KNormal (Exp (..), FunDef (..), freeVars)
 
 isPure :: Exp -> Bool
 isPure = \case
@@ -37,14 +37,14 @@ deadCodeElim = go
         rhs' <- go rhs
         body' <- go body
         prune (not (isPure rhs') || binder.name `S.member` freeVars body') binder (Let binder rhs' body') body'
-      LetRec fb@FunBind {name, rhs} body -> do
+      LetRec fundef@FunDef {name, rhs} body -> do
         rhs' <- go rhs
         body' <- go body
-        prune (name `S.member` freeVars body') name (LetRec fb {rhs = rhs'} body') body'
-      LetJoin fb@FunBind {name, rhs} body -> do
+        prune (name `S.member` freeVars body') name (LetRec fundef {rhs = rhs'} body') body'
+      LetJoin fundef@FunDef {name, rhs} body -> do
         rhs' <- go rhs
         body' <- go body
-        prune (name `S.member` freeVars body') name (LetJoin fb {rhs = rhs'} body') body'
+        prune (name `S.member` freeVars body') name (LetJoin fundef {rhs = rhs'} body') body'
       LetTuple binders rhs body -> do
         body' <- go body
         let bodyFv = freeVars body'

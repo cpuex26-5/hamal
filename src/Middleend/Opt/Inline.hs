@@ -8,7 +8,7 @@ import Data.Set qualified as S
 import Effectful (Eff, (:>))
 import Effectful.Reader.Static (asks, local, runReader)
 import Log (Log, logMsg)
-import Middleend.KNormal (Exp (..), FunBind (..), freeVars)
+import Middleend.KNormal (Exp (..), FunDef (..), freeVars)
 import Name (Fresh, Id, refresh)
 import Type (Type)
 
@@ -21,14 +21,14 @@ inlining threshold = runReader @Env M.empty . go
       e@(Lit {}; Var {}; PrimOp {}; Jump {}) -> pure e
       If cnd thn els -> If cnd <$> go thn <*> go els
       Let binder rhs body -> Let binder <$> go rhs <*> go body
-      LetRec fb@FunBind {name, params, rhs} body -> do
+      LetRec fundef@FunDef {name, params, rhs} body -> do
         rhs' <- go rhs
         let inlinable = size rhs' <= threshold && name `S.notMember` freeVars rhs'
         body' <- local (applyWhen inlinable (M.insert name ((.name) <$> params, rhs'))) (go body)
-        pure $ LetRec fb {rhs = rhs'} body'
-      LetJoin fb@FunBind {rhs} body -> do
+        pure $ LetRec fundef {rhs = rhs'} body'
+      LetJoin fundef@FunDef {rhs} body -> do
         rhs' <- go rhs
-        LetJoin fb {rhs = rhs'} <$> go body
+        LetJoin fundef {rhs = rhs'} <$> go body
       LetTuple binders rhs body -> LetTuple binders rhs <$> go body
       e@(App fun args) ->
         asks (M.lookup fun) >>= \case
@@ -42,8 +42,8 @@ inlining threshold = runReader @Env M.empty . go
       (Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> 1
       If _ thn els -> size thn + size els + 1
       Let _ rhs body -> size rhs + size body + 1
-      LetRec FunBind {rhs} body -> size rhs + size body + 1
-      LetJoin FunBind {rhs} body -> size rhs + size body + 1
+      LetRec FunDef {rhs} body -> size rhs + size body + 1
+      LetJoin FunDef {rhs} body -> size rhs + size body + 1
       LetTuple _ _ body -> size body + 1
 
 rename :: (Fresh :> es) => M.Map Id Id -> Exp -> Eff es Exp
@@ -58,16 +58,16 @@ rename env = \case
     rhs' <- rename env rhs
     (name', env') <- bind env name
     Let (Binder name' ty) rhs' <$> rename env' body
-  LetRec FunBind {name, params, rhs, ret} body -> do
+  LetRec FunDef {name, params, rhs, ret} body -> do
     (name', env') <- bind env name
     (params', env'') <- binds env' params
     rhs' <- rename env'' rhs
-    LetRec FunBind {name = name', params = params', ret, rhs = rhs'} <$> rename env' body
-  LetJoin FunBind {name, params, rhs, ret} body -> do
+    LetRec FunDef {name = name', params = params', ret, rhs = rhs'} <$> rename env' body
+  LetJoin FunDef {name, params, rhs, ret} body -> do
     (name', env') <- bind env name
     (params', env'') <- binds env' params
     rhs' <- rename env'' rhs
-    LetJoin FunBind {name = name', params = params', ret, rhs = rhs'} <$> rename env' body
+    LetJoin FunDef {name = name', params = params', ret, rhs = rhs'} <$> rename env' body
   LetTuple binders rhs body -> do
     (binders', env') <- binds env binders
     LetTuple binders' (sub rhs) <$> rename env' body

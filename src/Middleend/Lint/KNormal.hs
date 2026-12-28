@@ -5,7 +5,7 @@ import Data.Foldable (toList)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Lint (Lint, Violation (Violation))
-import Middleend.KNormal (Exp (..), FunBind (..), funType, universe)
+import Middleend.KNormal (Exp (..), FunDef (..), funType, universe)
 
 assocNormal :: Lint Exp
 assocNormal e = [Violation "let in rhs" b.name | Let b (Let {}; LetRec {}; LetTuple {}) _ <- universe e]
@@ -20,8 +20,8 @@ uniqueBinding e = [Violation "rebound" u | (u, n) <- M.toList counts, n > (1 :: 
     binders = \case
       (Lit {}; Var {}; PrimOp {}; App {}; Jump {}; If {}) -> []
       Let b _ _ -> [b]
-      LetRec fb@FunBind {name, params} _ -> Binder name (funType fb) : params
-      LetJoin fb@FunBind {name, params} _ -> Binder name (funType fb) : params
+      LetRec fundef@FunDef {name, params} _ -> Binder name (funType fundef) : params
+      LetJoin fundef@FunDef {name, params} _ -> Binder name (funType fundef) : params
       LetTuple bs _ _ -> bs
 
 wellScoped :: Lint Exp
@@ -36,8 +36,8 @@ wellScoped = go S.empty
       Jump join args -> foldMap (unbound env) (join : args)
       If cnd thn els -> unbound env cnd <> go env thn <> go env els
       Let Binder {name} rhs body -> go env rhs <> go (S.insert name env) body
-      LetRec FunBind {name, params, rhs} body -> go (S.fromList (name : ((.name) <$> params)) <> env) rhs <> go (S.insert name env) body
-      LetJoin FunBind {name, params, rhs} body -> go (S.fromList (name : ((.name) <$> params)) <> env) rhs <> go (S.insert name env) body
+      LetRec FunDef {name, params, rhs} body -> go (S.fromList (name : ((.name) <$> params)) <> env) rhs <> go (S.insert name env) body
+      LetJoin FunDef {name, params, rhs} body -> go (S.fromList (name : ((.name) <$> params)) <> env) rhs <> go (S.insert name env) body
       LetTuple binders rhs body -> unbound env rhs <> go (S.fromList [name | Binder {name} <- binders] <> env) body
 
 joinScoped :: Lint Exp
@@ -51,8 +51,8 @@ joinScoped = go S.empty
       jump@(Jump join args) -> asValue args <> [Violation "jump out of scope" jump | join `S.notMember` joins]
       If cnd thn els -> asValue [cnd] <> go joins thn <> go joins els
       Let _ rhs body -> go S.empty rhs <> go joins body
-      LetRec FunBind {rhs} body -> go S.empty rhs <> go joins body
-      LetJoin FunBind {name, rhs} body ->
+      LetRec FunDef {rhs} body -> go S.empty rhs <> go joins body
+      LetJoin FunDef {name, rhs} body ->
         go joins' rhs <> go joins' body
         where
           joins' = S.insert name joins

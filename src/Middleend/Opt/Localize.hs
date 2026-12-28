@@ -8,7 +8,7 @@ import Data.Maybe (catMaybes)
 import Effectful (Eff, (:>))
 import Effectful.Reader.Static (asks, local, runReader)
 import Log (Log, logMsg)
-import Middleend.KNormal (Exp (..), FunBind (..), freeVars)
+import Middleend.KNormal (Exp (..), FunDef (..), freeVars)
 import Name (Fresh, Id, refresh)
 import Type (typeOfLit)
 import Type qualified as T
@@ -39,9 +39,9 @@ localizeConsts = runReader @REnv M.empty . runReader @LEnv M.empty . go
         lit <- lookupLit rhs'
         Let binder rhs' <$> maybe id (local . M.insert binder.name) lit (go body)
       LetTuple binders rhs body -> LetTuple binders <$> rename rhs <*> go body
-      LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
-      LetRec fb@FunBind {rhs} body -> do
-        let fv = toList $ freeVars fb.rhs
+      LetJoin fundef body -> LetJoin <$> traverse go fundef <*> go body
+      LetRec fundef@FunDef {name, rhs} body -> do
+        let fv = toList $ freeVars rhs
         values <- traverse lookupM fv
         refreshes <- traverse refresh fv
         let remating = catMaybes $ zipWith3 (\old new lit -> (old,new,) <$> lit) fv refreshes values
@@ -49,9 +49,9 @@ localizeConsts = runReader @REnv M.empty . runReader @LEnv M.empty . go
         rhs' <- local @REnv (M.fromList renaming <>) (go rhs)
         let rhs'' =
               foldr
-                (\(name, lit) k -> Let (Binder name (T.Type (typeOfLit lit))) (Lit lit) k)
+                (\(n, lit) k -> Let (Binder n (T.Type (typeOfLit lit))) (Lit lit) k)
                 rhs'
                 [(new, value) | (_, new, value) <- remating]
         unless (null renaming) . logMsg $
-          "rematerializing in " <> show fb.name <> ": " <> show renaming
-        LetRec fb {rhs = rhs''} <$> go body
+          "rematerializing in " <> show name <> ": " <> show renaming
+        LetRec fundef {rhs = rhs''} <$> go body

@@ -1,4 +1,4 @@
-module Middleend.KNormal (FunBind (..), Exp (..), kNormal, traverseTails, mapTails, foldTails, universe, freeVars, funType) where
+module Middleend.KNormal (FunDef (..), Exp (..), kNormal, traverseTails, mapTails, foldTails, universe, freeVars, funType) where
 
 import Basic (Binder (..), Lit (..), PrimOp (..))
 import Control.Comonad (extract)
@@ -17,11 +17,11 @@ import Pretty qualified as P
 import Prettyprinter (Pretty (..), hsep, parens, tupled)
 import Type (Type (..), TypeF (Fun))
 
-data FunBind r = FunBind {name :: Id, params :: [Binder Id Type], ret :: Type, rhs :: r}
+data FunDef r = FunDef {name :: Id, params :: [Binder Id Type], ret :: Type, rhs :: r}
   deriving stock (Show, Eq, Ord, Functor, Foldable, Traversable)
 
-funType :: FunBind r -> Type
-funType FunBind {params, ret = Type cod} = Type (Fun [dom | Binder {ty = Type dom} <- params] cod)
+funType :: FunDef r -> Type
+funType FunDef {params, ret = Type cod} = Type (Fun [dom | Binder {ty = Type dom} <- params] cod)
 
 data Exp
   = Lit Lit
@@ -31,8 +31,8 @@ data Exp
   | Jump Id [Id]
   | If Id Exp Exp
   | Let (Binder Id Type) Exp Exp
-  | LetRec (FunBind Exp) Exp
-  | LetJoin (FunBind Exp) Exp
+  | LetRec (FunDef Exp) Exp
+  | LetJoin (FunDef Exp) Exp
   | LetTuple [Binder Id Type] Id Exp
   deriving stock (Show, Eq, Ord)
 
@@ -45,9 +45,9 @@ instance Pretty Exp where
     Jump j args -> hsep ("jump" : P.target j : (pretty <$> args))
     If cnd thn els -> P.ifThenElse (pretty cnd) (pretty thn) (pretty els)
     Let binder rhs body -> P.letIn (pretty binder) (pretty rhs) (pretty body)
-    LetRec FunBind {name, params, ret, rhs} body ->
+    LetRec FunDef {name, params, ret, rhs} body ->
       P.letFun "let rec" (pretty name) (parens . pretty <$> params) (pretty ret) (pretty rhs) (pretty body)
-    LetJoin FunBind {name, params, ret, rhs} body ->
+    LetJoin FunDef {name, params, ret, rhs} body ->
       P.letFun "let join" (P.target name) (parens . pretty <$> params) (pretty ret) (pretty rhs) (pretty body)
     LetTuple binders rhs body -> P.letIn (tupled (pretty <$> binders)) (pretty rhs) (pretty body)
 
@@ -58,8 +58,8 @@ traverseTails f = go
       leaf@(Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> f leaf
       If cnd thn els -> If cnd <$> go thn <*> go els
       Let binder rhs body -> Let binder rhs <$> go body
-      LetRec fb body -> LetRec fb <$> go body
-      LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
+      LetRec fundef body -> LetRec fundef <$> go body
+      LetJoin fundef body -> LetJoin <$> traverse go fundef <*> go body
       LetTuple binders rhs body -> LetTuple binders rhs <$> go body
 
 mapTails :: (Exp -> Exp) -> Exp -> Exp
@@ -74,8 +74,8 @@ universe e =
     (Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> []
     If _ thn els -> universe thn <> universe els
     Let _ rhs body -> universe rhs <> universe body
-    LetRec FunBind {rhs} body -> universe rhs <> universe body
-    LetJoin FunBind {rhs} body -> universe rhs <> universe body
+    LetRec FunDef {rhs} body -> universe rhs <> universe body
+    LetJoin FunDef {rhs} body -> universe rhs <> universe body
     LetTuple _ _ body -> universe body
 
 freeVars :: Exp -> S.Set Id
@@ -87,8 +87,8 @@ freeVars = \case
   App fun args -> S.fromList $ fun : args
   Jump join args -> S.fromList $ join : args
   Let binder rhs body -> freeVars rhs <> (S.delete binder.name (freeVars body))
-  LetRec FunBind {name, params, rhs} body -> S.difference (freeVars rhs) (S.fromList (name : ((.name) <$> params))) <> S.delete name (freeVars body)
-  LetJoin FunBind {name, params, rhs} body -> S.difference (freeVars rhs) (S.fromList (name : ((.name) <$> params))) <> S.delete name (freeVars body)
+  LetRec FunDef {name, params, rhs} body -> S.difference (freeVars rhs) (S.fromList (name : ((.name) <$> params))) <> S.delete name (freeVars body)
+  LetJoin FunDef {name, params, rhs} body -> S.difference (freeVars rhs) (S.fromList (name : ((.name) <$> params))) <> S.delete name (freeVars body)
   LetTuple binders rhs body -> S.singleton rhs <> (freeVars body S.\\ S.fromList ((.name) <$> binders))
 
 insertLet :: (Fresh :> es) => Type -> Eff es Exp -> (Id -> Eff es Exp) -> Eff es Exp
@@ -119,7 +119,7 @@ kNormal = runReader (M.empty :: M.Map Symbol Id) . go
         (params', rhs') <- lift . evalContT $ do
           params' <- traverse bind params
           (params',) <$> lift (go rhs)
-        LetRec FunBind {name = name', params = params', ret, rhs = rhs'} <$> lift (go body)
+        LetRec FunDef {name = name', params = params', ret, rhs = rhs'} <$> lift (go body)
       S.App fun args -> App <$> atomize fun <*> traverse atomize args
       S.LetTuple binders rhs body -> do
         rhs' <- atomize rhs

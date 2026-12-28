@@ -32,6 +32,6 @@ commonSubexprElim = runReader @Env M.empty . go
         go rhs >>= \rhs' -> case rhs' of
           PrimOp op | Just k <- canonical op -> Let binder rhs' <$> local (M.insert k binder.name) (go body)
           _ -> Let binder rhs' <$> go body
-      LetRec fb body -> LetRec <$> traverse (local @Env (const M.empty) . go) fb <*> go body
-      LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
+      LetRec fundef body -> LetRec <$> traverse (local @Env (const M.empty) . go) fundef <*> go body
+      LetJoin fundef body -> LetJoin <$> traverse go fundef <*> go body
       LetTuple binders rhs body -> LetTuple binders rhs <$> go body

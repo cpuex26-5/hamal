@@ -16,9 +16,7 @@ import Effectful.Reader.Static (Reader, asks, local, runReader)
 import Effectful.State.Static.Local (State, get, modify, put, runState)
 import Effectful.Writer.Static.Local (Writer, execWriter, tell)
 import Imm (SImm (..), simm, slit, uimm, ulit)
-import Middleend.Closure (freeVars)
 import Middleend.Closure qualified as C
-import Middleend.KNormal (FunBind (..))
 import Name (Fresh, Id, Label (..), Symbol, fresh)
 import Type qualified as T
 
@@ -171,7 +169,7 @@ vExp k = \case
     vExp (Bind (operand c' binder.name) body') rhs
   C.LetCls binders cls body -> unpack 1 cls binders body
   C.LetTuple binders rhs body -> unpack 0 rhs binders body
-  C.LetJoin FunBind {name, params, rhs} body -> do
+  C.LetJoin C.FunDef {name, params, rhs} body -> do
     k' <- joinable k
     let cparams = [(p.name, classOf p.ty) | p <- params]
         (xparams, fparams) = partitionByClass cparams
@@ -179,7 +177,7 @@ vExp k = \case
     vExp k' body
   where
     unpack first base binders body = do
-      traverse_ (loadField base) [field | field@(Binder {name}, _) <- zip binders (wordOffset <$> [first ..]), name `elem` freeVars body]
+      traverse_ (loadField base) [field | field@(Binder {name}, _) <- zip binders (wordOffset <$> [first ..]), name `elem` C.freeVars body]
       local (M.fromList [(b.name, classOf b.ty) | b <- binders] <>) (vExp k body)
 
 allocate :: (State Body :> es, Fresh :> es) => Id -> Int32 -> Eff es ()
@@ -309,9 +307,9 @@ evalBody m =
     [] -> a
     _ -> error $ "unreachable(evalBody): remain stmts" <> show s'
 
-vFunc :: (Fresh :> es, Reader Statics :> es) => C.FunDef -> Eff es (FunDef Id Id)
+vFunc :: (Fresh :> es, Reader Statics :> es) => C.FunDef C.Exp -> Eff es (FunDef Id Id)
 vFunc C.FunDef {name, params, ret, rhs} | SomeClass @c cret <- classOf ret = do
-  statics <- M.toList <$> asks @Statics (`M.restrictKeys` freeVars rhs)
+  statics <- M.toList <$> asks @Statics (`M.restrictKeys` C.freeVars rhs)
   let
     cparams = [(b.name, classOf b.ty) | b <- params]
     (xparams, fparams) = partitionByClass cparams
@@ -328,7 +326,7 @@ vFunc C.FunDef {name, params, ret, rhs} | SomeClass @c cret <- classOf ret = do
 vMain :: (Fresh :> es, Reader Statics :> es) => C.Exp -> Eff es (FunDef Id Id)
 vMain main = do
   entry <- freshBlock "entry"
-  statics <- M.toList <$> asks @Statics (`M.restrictKeys` freeVars main)
+  statics <- M.toList <$> asks @Statics (`M.restrictKeys` C.freeVars main)
   let env = M.fromList $ [(static, SomeClass SGPR) | (static, _) <- statics]
   blocks <-
     execWriter . runReader env . evalBody

@@ -27,8 +27,8 @@ copyPropagate = runReader @Env M.empty . go
             logMsg ("beta reduction: " <> show binder.name <> " -> " <> show bound)
             local (M.insert binder.name bound) (go body)
           rhs' -> Let binder rhs' <$> go body
-      LetRec fb body -> LetRec <$> traverse go fb <*> go body
-      LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
+      LetRec fundef body -> LetRec <$> traverse go fundef <*> go body
+      LetJoin fundef body -> LetJoin <$> traverse go fundef <*> go body
       LetTuple binders rhs body -> LetTuple binders <$> beta rhs <*> go body
       where
         beta ident = asks (M.findWithDefault ident ident)

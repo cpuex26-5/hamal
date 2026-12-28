@@ -39,8 +39,8 @@ constFold = runReader @Env M.empty . go
         rhs' <- go rhs
         val <- valueOf rhs'
         Let binder rhs' <$> maybe id (local . M.insert binder.name) val (go body)
-      LetRec fb body -> LetRec <$> traverse go fb <*> go body
-      LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
+      LetRec fundef body -> LetRec <$> traverse go fundef <*> go body
+      LetJoin fundef body -> LetJoin <$> traverse go fundef <*> go body
       LetTuple binders x body -> LetTuple binders x <$> go body
 
 evalOp :: PrimOp Lit -> Maybe Lit
