@@ -106,10 +106,6 @@ kNormal = runReader (M.empty :: M.Map Symbol Id) . go
   where
     go (_ :< t) = evalContT $ case t of
       S.Lit lit -> pure $ Lit lit
-      S.Cmp cmp lhs rhs -> do
-        lhs' <- atomize lhs
-        rhs' <- atomize rhs
-        pure $ PrimOp (Set cmp lhs' rhs')
       S.Var sym -> Var <$> lift (asks (M.findWithDefault (error "kNormal(unreachable)") sym))
       S.PrimOp op -> PrimOp <$> traverse atomize op
       S.If cnd thn els -> If <$> atomize cnd <*> lift (go thn) <*> lift (go els)

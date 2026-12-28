@@ -81,13 +81,6 @@ infer (sspan :< expr) = case expr of
     op' <- traverse infer op
     ty <- inferPrim op'
     pure $ (sspan, ty) :< S.PrimOp op'
-  S.Cmp cmp lhs rhs -> do
-    lhs' <- infer lhs
-    rhs' <- infer rhs
-    case cmp of
-      ICmp {} -> lhs' `ascribe` T.Int *> rhs' `ascribe` T.Int
-      FCmp {} -> lhs' `ascribe` T.Float *> rhs' `ascribe` T.Float
-    pure $ (sspan, T.Bool) :< S.Cmp cmp lhs' rhs'
   S.If cnd thn els -> do
     cnd' <- infer cnd
     thn' <- infer thn

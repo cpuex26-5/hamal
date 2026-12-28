@@ -95,19 +95,19 @@ expr :: { Parsed }
   | expr '*.' expr { extract $1 <> extract $3 :< PrimOp (FMul $1 $3) }
   | expr '/.' expr { extract $1 <> extract $3 :< PrimOp (FDiv $1 $3) }
 
-  | expr '='  expr { extract $1 <> extract $3 :< Cmp (ICmp Eq ) $1 $3 }
-  | expr '<>' expr { extract $1 <> extract $3 :< Cmp (ICmp Neq) $1 $3 }
-  | expr '<'  expr { extract $1 <> extract $3 :< Cmp (ICmp Lt ) $1 $3 }
-  | expr '<=' expr { extract $1 <> extract $3 :< Cmp (ICmp Le ) $1 $3 }
-  | expr '>'  expr { extract $1 <> extract $3 :< Cmp (ICmp Gt ) $1 $3 }
-  | expr '>=' expr { extract $1 <> extract $3 :< Cmp (ICmp Ge ) $1 $3 }
+  | expr '='  expr { extract $1 <> extract $3 :< PrimOp (Set (ICmp Eq ) $1 $3) }
+  | expr '<>' expr { extract $1 <> extract $3 :< PrimOp (Set (ICmp Neq) $1 $3) }
+  | expr '<'  expr { extract $1 <> extract $3 :< PrimOp (Set (ICmp Lt ) $1 $3) }
+  | expr '<=' expr { extract $1 <> extract $3 :< PrimOp (Set (ICmp Le ) $1 $3) }
+  | expr '>'  expr { extract $1 <> extract $3 :< PrimOp (Set (ICmp Gt ) $1 $3) }
+  | expr '>=' expr { extract $1 <> extract $3 :< PrimOp (Set (ICmp Ge ) $1 $3) }
 
-  | expr '=.'  expr { extract $1 <> extract $3 :< Cmp (FCmp Eq ) $1 $3 }
-  | expr '<>.' expr { extract $1 <> extract $3 :< Cmp (FCmp Neq) $1 $3 }
-  | expr '<.'  expr { extract $1 <> extract $3 :< Cmp (FCmp Lt ) $1 $3 }
-  | expr '<=.' expr { extract $1 <> extract $3 :< Cmp (FCmp Le ) $1 $3 }
-  | expr '>.'  expr { extract $1 <> extract $3 :< Cmp (FCmp Gt ) $1 $3 }
-  | expr '>=.' expr { extract $1 <> extract $3 :< Cmp (FCmp Ge ) $1 $3 }
+  | expr '=.'  expr { extract $1 <> extract $3 :< PrimOp (Set (FCmp Eq ) $1 $3) }
+  | expr '<>.' expr { extract $1 <> extract $3 :< PrimOp (Set (FCmp Neq) $1 $3) }
+  | expr '<.'  expr { extract $1 <> extract $3 :< PrimOp (Set (FCmp Lt ) $1 $3) }
+  | expr '<=.' expr { extract $1 <> extract $3 :< PrimOp (Set (FCmp Le ) $1 $3) }
+  | expr '>.'  expr { extract $1 <> extract $3 :< PrimOp (Set (FCmp Gt ) $1 $3) }
+  | expr '>=.' expr { extract $1 <> extract $3 :< PrimOp (Set (FCmp Ge ) $1 $3) }
 
   | if expr then expr else expr %prec prec_if { $1 <> extract $6 :< If $2 $4 $6 }
   | let ident '=' expr in expr %prec prec_let { $1 <> extract $6 :< Let (binder $2.value) $4 $6 }
