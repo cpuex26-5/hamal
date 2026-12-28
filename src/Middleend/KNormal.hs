@@ -1,6 +1,6 @@
 {-# LANGUAGE TemplateHaskell #-}
 
-module Middleend.KNormal (FunDef (..), GenExp (..), Exp, kNormal, traverseTails, mapTails, foldTails, universe, freeVars, boundVars, funType) where
+module Middleend.KNormal (FunDef (..), GenExp (..), Exp, kNormal, traverseTails, mapTails, foldTails, universe, freeVars, boundVars, funType, subst, alphaRename) where
 
 import Basic (Binder (..), Lit (..), PrimOp (..))
 import Control.Comonad (extract)
@@ -8,6 +8,7 @@ import Control.Comonad.Cofree (Cofree (..))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Cont (ContT (..), evalContT)
 import Data.Bifoldable (Bifoldable (bifoldMap))
+import Data.Bifunctor (first)
 import Data.Bifunctor.TH (deriveBifoldable, deriveBifunctor)
 import Data.Functor.Const (Const (..))
 import Data.Functor.Identity (Identity (..))
@@ -16,7 +17,7 @@ import Data.Set qualified as S
 import Effectful (Eff, (:>))
 import Effectful.Reader.Static (asks, local, runReader)
 import Frontend.Syntax qualified as S
-import Name (Fresh, Id, Symbol, fresh)
+import Name (Fresh, Id, Symbol, fresh, refresh)
 import Pretty qualified as P
 import Prettyprinter (Pretty (..), hsep, parens, tupled)
 import Type (Type (..), TypeF (Fun))
@@ -79,6 +80,14 @@ freeVars e = bifoldMap mempty S.singleton e S.\\ boundVars e
 
 boundVars :: Exp -> S.Set Id
 boundVars = bifoldMap S.singleton mempty
+
+subst :: M.Map Id Id -> Exp -> Exp
+subst env = fmap \x -> M.findWithDefault x x env
+
+alphaRename :: (Fresh :> es) => Exp -> Eff es Exp
+alphaRename e = do
+  renaming <- traverse refresh (M.fromSet id (boundVars e))
+  pure $ first (renaming M.!) (subst renaming e)
 
 insertLet :: (Fresh :> es) => Type -> Eff es Exp -> (Id -> Eff es Exp) -> Eff es Exp
 insertLet ty rhsM k = do
