@@ -1,9 +1,9 @@
-module Backend.Liveness (NextUse (..), Occ (..), liveIns, liveOut, annotateBlock, annotate, nextUseIns) where
+module Backend.Liveness (NextUse (..), Occ (..), liveIns, liveOut, forget, annotateBlock, annotate, nextUseIns) where
 
 import Backend.Asm (Block (..), BlockId, FunDef (..), Stmt (..), mapBlocks, unwrapOp)
 import Backend.Cfg (definitions, successors, upwardExposedUses)
 import Data.Bifoldable (biList)
-import Data.Bifunctor (bimap)
+import Data.Bifunctor (Bifunctor, bimap)
 import Data.Either (partitionEithers)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
@@ -36,6 +36,9 @@ liveIns blocks = M.map split $ fixpoint step (S.empty <$ tagged)
 
 liveOut :: (Monoid m) => M.Map BlockId m -> Block c x f -> m
 liveOut lins block = foldMap (lins M.!) (successors block)
+
+forget :: (Bifunctor p) => p Occ Occ -> p Id Id
+forget = bimap (.var) (.var)
 
 annotate :: FunDef Id Id -> FunDef Occ Occ
 annotate fundef@FunDef {blocks} = mapBlocks (\block -> annotateBlock (liveOut lins block) block) fundef

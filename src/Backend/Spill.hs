@@ -1,49 +1,57 @@
 module Backend.Spill (spill) where
 
 import Backend.Abi (Abi (..), fabi, xabi)
-import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), operands, traverseFunDefs, unwrapOp)
+import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), mapFunDefs, operands, unwrapOp)
 import Backend.Cfg (predecessors, reversePostOrder)
-import Backend.Liveness (NextUse (..), Occ (..), annotate, nextUseIns)
-import Control.Monad (guard)
+import Backend.Liveness (NextUse (..), Occ (..), annotate, forget, nextUseIns)
+import Backend.Ssa (Orig (..))
 import Data.Biapplicative (biliftA2)
-import Data.Bifunctor (Bifunctor, bimap)
+import Data.Bifunctor (bimap)
 import Data.Containers.ListUtils (nubOrd)
-import Data.List (foldl1', sortOn)
-import Data.Map.Merge.Strict qualified as MM
+import Data.List (sortOn)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
-import Data.Traversable (mapAccumM)
-import Effectful (Eff, (:>))
-import Effectful.State.Static.Local (State, evalState, get, gets, modify)
-import Name (Fresh, Id, refresh)
+import Data.Traversable (mapAccumL)
+import Name (Id)
 
-spill :: (Fresh :> es) => Program Id Id -> Eff es (Program Id Id)
-spill = traverseFunDefs spillFun
+type Workset = M.Map Id NextUse
 
-spillFun :: (Fresh :> es) => FunDef Id Id -> Eff es (FunDef Id Id)
-spillFun fb = case annotate fb of
-  FunDef {label, ret, entry, blocks} -> do
-    (_, visited) <- mapAccumM visit M.empty (reversePostOrder entry blocks)
-    let withReloads = M.fromList visited
-        reloaded = foldMap reloadedVars withReloads
-        blocks' = M.map (insertSpills reloaded) withReloads
-    pure (FunDef label ret entry blocks')
+type Worksets = (Workset, Workset)
+
+spill :: Program Id Id -> Program Orig Orig
+spill = bimap Orig Orig . mapFunDefs spillFun
+
+spillFun :: FunDef Id Id -> FunDef Id Id
+spillFun fundef = case annotate fundef of
+  FunDef {label, ret, entry, blocks} -> FunDef label ret entry blocks'
     where
+      (_, M.fromList -> visited) = mapAccumL visit mempty (reversePostOrder entry blocks)
+      blocks' = M.map (insertSpills reloaded) visited
+      reloaded =
+        S.fromList
+          [ var
+          | Block {body} <- M.elems visited
+          , Let _ (Reload (SpillSlot var)) <- body
+          ]
+
       preds = predecessors blocks
-      nextIns = nextUseIns fb
-      remats = foldMap (\Block {body} -> M.fromList [((.var) $ unwrapOp d, stmt) | stmt@(Let (Just d) inst) <- body, rematerializable inst]) blocks
+      nextIns = nextUseIns fundef
+      remats =
+        M.fromList
+          [ (occ.var, stmt)
+          | Block {body} <- M.elems blocks
+          , stmt@(Let (Just (unwrapOp -> occ)) inst) <- body
+          , rematerializable inst
+          ]
 
-      visit exits bid = evalState @CurrentDef (uncurry (<>) regs) do
-        (block, exit) <- insertReloads remats inWss (blocks M.! bid)
-        pure (M.insert bid exit exits, (bid, block))
+      visit outs bid = (M.insert bid outWss outs, (bid, block))
         where
-          regs = meet [M.findWithDefault mempty p exits | p <- M.findWithDefault [] bid preds]
-          inWss = biliftA2 M.intersection M.intersection (nextIns M.! bid) regs
-      meet [] = mempty
-      meet exits = foldl1' (biliftA2 agree agree) exits
-      agree = MM.merge MM.dropMissing MM.dropMissing (MM.zipWithMaybeMatched (\_ a a' -> a <$ guard (a == a')))
-
-      reloadedVars Block {body} = S.fromList [s | Let _ (Reload (SpillSlot s)) <- body]
+          (block, outWss) = insertReloads remats inWss (blocks M.! bid)
+          inWss =
+            foldl'
+              (biliftA2 M.intersection M.intersection)
+              (nextIns M.! bid)
+              [M.findWithDefault mempty p outs | p <- M.findWithDefault [] bid preds]
 
 rematerializable :: Inst c x f -> Bool
 rematerializable = \case
@@ -51,73 +59,49 @@ rematerializable = \case
   FLi {} -> True
   _ -> False
 
-type Workset = M.Map Id NextUse
-
-type CurrentDef = M.Map Id Id
-
-insertReloads :: (Fresh :> es, State CurrentDef :> es) => M.Map Id (Stmt Occ Occ) -> (Workset, Workset) -> Block c Occ Occ -> Eff es (Block c Id Id, (CurrentDef, CurrentDef))
-insertReloads remats inWss Block {xparams, fparams, body, term} = do
-  let paramWss = biDisplace (xparams, fparams) inWss
-  (bodyWss, body') <- mapAccumM step paramWss body
-  suffix <- reloadUses (operands term) bodyWss
-  term' <- renameOps term
-  cur <- get
-  let termWss = biDisplace (operands term) bodyWss
-      names = M.fromSet (\v -> M.findWithDefault v v cur) . M.keysSet
-  pure
-    ( Block ((.var) <$> xparams) ((.var) <$> fparams) (concat body' <> suffix) term'
-    , bimap names names termWss
-    )
+insertReloads :: M.Map Id (Stmt Occ Occ) -> Worksets -> Block c Occ Occ -> (Block c Id Id, Worksets)
+insertReloads remats inWss block@Block {xparams, fparams, body, term} =
+  ((forget block) {body = concat body' <> termReloads}, outWss)
   where
-    step wss (Let dst inst)
-      | rematerializable inst = pure (wss, [])
-      | otherwise = do
-          pre <- reloadUses (operands inst) wss
-          inst' <- renameOps inst
-          let used = biDisplace (operands inst) wss
-              live = case inst of
-                Call {} -> mempty
-                _ -> used
-          pure
-            ( biDisplace (foldMap operands dst) live
-            , pre <> [Let (bimap (.var) (.var) <$> dst) inst']
-            )
+    paramWss = biDisplace (xparams, fparams) inWss
+    (bodyWss, body') = mapAccumL step paramWss body
+    (outWss, termReloads) = use (operands term) bodyWss
+
     biDisplace = biliftA2 (displaceWs xabi) (displaceWs fabi)
 
-    reloadUses :: forall es. (State CurrentDef :> es, Fresh :> es) => ([Occ], [Occ]) -> (Workset, Workset) -> Eff es [Stmt Id Id]
-    reloadUses biUses biWs = (<>) <$> traverse (reload Gpr) xs <*> traverse (reload Fpr) fs
+    step wss stmt@(Let dst inst)
+      | rematerializable inst = (wss, [])
+      | otherwise = (biDisplace (foldMap operands dst) kept, reloads <> [forget stmt])
       where
-        (xs, fs) = biliftA2 absent absent biUses biWs
-        absent uses ws = nubOrd [var | Occ {var} <- uses, var `M.notMember` ws]
-        reload :: (Id -> Operand c Id Id) -> Id -> Eff es (Stmt Id Id)
-        reload op var = do
-          var' <- refresh var
-          modify (M.insert var var')
-          case M.lookup var remats of
-            Nothing -> pure $ Let (Just (op var')) (Reload (SpillSlot var))
-            Just stmt -> renameOps stmt
+        (used, reloads) = use (operands inst) wss
+        kept = case inst of
+          Call {} -> mempty
+          _ -> used
 
-renameOps :: (State CurrentDef :> es, Bifunctor p) => p Occ Occ -> Eff es (p Id Id)
-renameOps p = gets \cur -> bimap (current cur) (current cur) p
-  where
-    current cur Occ {var} = M.findWithDefault var var cur
+    use occs wss = (biDisplace occs wss, (reload . Gpr <$> xs) <> (reload . Fpr <$> fs))
+      where
+        (xs, fs) = biliftA2 absent absent occs wss
+        absent uses ws = nubOrd [var | Occ {var} <- uses, var `M.notMember` ws]
+        reload :: Operand c Id Id -> Stmt Id Id
+        reload dst@(unwrapOp -> var) = case M.lookup var remats of
+          Just stmt -> forget stmt
+          Nothing -> Let (Just dst) (Reload (SpillSlot var))
 
 displaceWs :: Abi r -> [Occ] -> Workset -> Workset
 displaceWs abi occs ws =
-  M.fromList [(var, next) | Occ {var, next = next@(At {}; LiveOut)} <- occs]
+  M.fromList [(var, next) | Occ {var, next} <- occs, next /= Never]
     <> limit (length abi.pool - S.size vars) (M.withoutKeys ws vars)
   where
     vars = S.fromList ((.var) <$> occs)
     limit n = M.fromList . take n . sortOn snd . M.toList
 
 insertSpills :: S.Set Id -> Block c Id Id -> Block c Id Id
-insertSpills reloaded Block {xparams, fparams, body, term} = Block xparams fparams (prologue <> concatMap after body) term
+insertSpills reloaded block@Block {xparams, fparams, body} = block {body = prologue <> concatMap after body}
   where
     spillOf :: Operand c Id Id -> [Stmt Id Id]
-    spillOf op =
-      [ Let Nothing (Spill (SpillSlot var) op)
-      | let var = unwrapOp op
-      , var `S.member` reloaded
-      ]
+    spillOf op@(unwrapOp -> var) =
+      [Let Nothing (Spill (SpillSlot var) op) | var `S.member` reloaded]
     prologue = foldMap (spillOf . Gpr) xparams <> foldMap (spillOf . Fpr) fparams
-    after stmt@(Let dst _) = stmt : foldMap spillOf dst
+    after stmt@(Let dst inst) = case inst of
+      Reload {} -> [stmt]
+      _ -> stmt : foldMap spillOf dst
