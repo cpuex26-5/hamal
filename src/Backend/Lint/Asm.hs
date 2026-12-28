@@ -2,7 +2,7 @@ module Backend.Lint.Asm (liftToProgram, ssaNormal, noEntryPreds, noCriticalEdges
 
 import Backend.Asm (Block (..), FunDef (..), Inst (..), Program (..), Stmt (..), Terminator (..))
 import Backend.Cfg (definitions, dominators, predecessors, reversePostOrder, successors, upwardExposedUses)
-import Backend.Liveness (NextUse (..), Occ (..), annotateBlock, liveIns, liveOut)
+import Backend.Liveness (Liveness (..), NextUse (..), Occ (..), annotateBlock, liveness)
 import Data.Bifoldable (biList)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
@@ -21,13 +21,13 @@ ssaNormal FunDef {entry, blocks} = uniqueDefs <> defDominatesUse <> noDanglingTa
       , n >= 2
       ]
 
-    visible = M.mapWithKey (\bid doms -> S.fromList $ concatMap definitions $ M.restrictKeys blocks $ S.delete bid doms) (dominators entry blocks)
+    visibles = M.mapWithKey (\bid doms -> S.fromList $ concatMap definitions $ M.restrictKeys blocks $ S.delete bid doms) (dominators entry blocks)
     defDominatesUse =
       [ Violation "undominated use" (bid, use)
       | (bid, block) <- M.toList blocks
-      , let doms = visible M.! bid
+      , let visible = visibles M.! bid
       , use <- S.toList (upwardExposedUses block)
-      , use `S.notMember` doms
+      , use `S.notMember` visible
       ]
 
     allBids = M.keysSet blocks
@@ -79,13 +79,13 @@ noSpillReload FunDef {blocks} =
 consistentNextUse :: Lint (FunDef Id Id)
 consistentNextUse FunDef {entry, blocks} =
   [ Violation "live-in at entry" (S.toList ins)
-  | let (xins, fins) = lins M.! entry
+  | let (xins, fins) = liveIns M.! entry
         ins = xins <> fins
   , not (S.null ins)
   ]
     <> concatMap check (M.toList blocks)
   where
-    lins = liveIns blocks
+    Liveness {liveIns, liveOuts} = liveness blocks
 
     check (bid, block) =
       [ Violation "inconsistent next use" (bid, var, pos, next, expect pos var)
@@ -94,13 +94,13 @@ consistentNextUse FunDef {entry, blocks} =
       , next /= expect pos var
       ]
       where
-        lout = liveOut lins block
-        sites = sitesOf (annotateBlock lout block)
+        liveOut = liveOuts M.! bid
+        sites = sitesOf (annotateBlock liveOut block)
         useAt = M.fromListWith (flip (<>)) [(var, [pos]) | (pos, _, uses) <- sites, Occ {var} <- uses]
         expect pos var = case dropWhile (<= pos) (M.findWithDefault [] var useAt) of
           q : _ -> At q
           []
-            | var `S.member` uncurry (<>) lout -> LiveOut
+            | var `S.member` uncurry (<>) liveOut -> LiveOut
             | otherwise -> Never
 
 -- | [(pos, defs, uses)]

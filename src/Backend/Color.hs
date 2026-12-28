@@ -3,7 +3,7 @@ module Backend.Color (color) where
 import Backend.Abi (Abi (..), fabi, xabi)
 import Backend.Asm (Block (..), Callee, FReg, FunDef (..), Inst (..), Operand (..), Program, Stmt (..), Terminator (..), XReg (..), mapBlocks, mapFunDefs)
 import Backend.Cfg (reversePostOrder)
-import Backend.Liveness (NextUse (..), Occ (..), annotate, liveIns)
+import Backend.Liveness (Liveness (..), NextUse (..), Occ (..), annotateFun, forget, liveness)
 import Backend.ParallelMove (sequentialize)
 import Data.Bifoldable (Bifoldable, bifoldr)
 import Data.Bifunctor (Bifunctor, bimap, first, second)
@@ -25,7 +25,7 @@ color :: Program Id Id -> Program (Id, XReg) (Id, FReg)
 color = mapFunDefs colorFun
 
 colorFun :: FunDef Id Id -> FunDef (Id, XReg) (Id, FReg)
-colorFun fun = rewrite (assign (annotate fun)) fun
+colorFun fun = rewrite (assign (annotateFun fun)) fun
 
 atArgs :: Abi r -> [a] -> [(a, r)]
 atArgs Abi {args} vars
@@ -35,11 +35,11 @@ atArgs Abi {args} vars
 assign :: FunDef Occ Occ -> Coloring
 assign FunDef {entry, blocks} = foldl' assignBlock mempty (reversePostOrder entry blocks)
   where
-    lins = liveIns $ M.map (bimap (.var) (.var)) blocks
+    Liveness {liveIns} = liveness $ M.map forget blocks
 
     assignBlock Coloring {xcol, fcol} bid = Coloring xbank.col fbank.col
       where
-        (xins, fins) = lins M.! bid
+        (xins, fins) = liveIns M.! bid
         Block {xparams, fparams, body} = blocks M.! bid
 
         banks =

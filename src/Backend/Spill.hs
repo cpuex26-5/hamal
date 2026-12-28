@@ -3,7 +3,7 @@ module Backend.Spill (spill) where
 import Backend.Abi (Abi (..), fabi, xabi)
 import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program (..), Slot (..), Stmt (..), mapFunDefs, operands, unwrapOp)
 import Backend.Cfg (predecessors, reversePostOrder)
-import Backend.Liveness (NextUse (..), Occ (..), annotate, forget, nextUseIns)
+import Backend.Liveness (NextUse (..), Occ (..), annotateFun, forget, nextUseIns)
 import Backend.Ssa (Orig (..))
 import Data.Biapplicative (biliftA2)
 import Data.Bifunctor (bimap)
@@ -22,7 +22,7 @@ spill :: Program Id Id -> Program Orig Orig
 spill = bimap Orig Orig . mapFunDefs spillFun
 
 spillFun :: FunDef Id Id -> FunDef Id Id
-spillFun fundef = case annotate fundef of
+spillFun fundef = case annotateFun fundef of
   FunDef {label, ret, entry, blocks} -> FunDef label ret entry blocks'
     where
       (_, M.fromList -> visited) = mapAccumL visit mempty (reversePostOrder entry blocks)

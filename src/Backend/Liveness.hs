@@ -1,6 +1,6 @@
-module Backend.Liveness (NextUse (..), Occ (..), liveIns, liveOut, forget, annotateBlock, annotate, nextUseIns) where
+module Backend.Liveness (NextUse (..), Occ (..), Liveness (..), liveness, forget, annotateBlock, annotateFun, nextUseIns) where
 
-import Backend.Asm (Block (..), BlockId, FunDef (..), Stmt (..), mapBlocks, unwrapOp)
+import Backend.Asm (Block (..), BlockId, FunDef (..), Stmt (..), unwrapOp)
 import Backend.Cfg (definitions, successors, upwardExposedUses)
 import Data.Bifoldable (biList)
 import Data.Bifunctor (Bifunctor, bimap)
@@ -27,28 +27,31 @@ data Occ = Occ {var :: Id, next :: NextUse}
 instance Pretty Occ where
   pretty Occ {var, next} = pretty var <> ":" <> pretty next
 
-liveIns :: (Ord x, Ord f) => M.Map BlockId (Block c x f) -> M.Map BlockId (S.Set x, S.Set f)
-liveIns blocks = M.map split $ fixpoint step (S.empty <$ tagged)
-  where
-    tagged = M.map (bimap Left Right) blocks
-    step lins = M.map (\block -> upwardExposedUses block <> liveOut lins block S.\\ S.fromList (definitions block)) tagged
-    split = bimap S.fromList S.fromList . partitionEithers . S.toList
+data Liveness x f = Liveness {liveIns, liveOuts :: M.Map BlockId (S.Set x, S.Set f)}
 
-liveOut :: (Monoid m) => M.Map BlockId m -> Block c x f -> m
-liveOut lins block = foldMap (lins M.!) (successors block)
+liveness :: (Ord x, Ord f) => M.Map BlockId (Block c x f) -> Liveness x f
+liveness blocks = Liveness liveIns (M.map (liveOut liveIns) blocks)
+  where
+    liveIns = M.map split $ fixpoint step (S.empty <$ tagged)
+      where
+        tagged = M.map (bimap Left Right) blocks
+        step ins = M.map (\block -> upwardExposedUses block <> liveOut ins block S.\\ S.fromList (definitions block)) tagged
+        split = bimap S.fromList S.fromList . partitionEithers . S.toList
+
+    liveOut ins block = foldMap (ins M.!) (successors block)
 
 forget :: (Bifunctor p) => p Occ Occ -> p Id Id
 forget = bimap (.var) (.var)
 
-annotate :: FunDef Id Id -> FunDef Occ Occ
-annotate fundef@FunDef {blocks} = mapBlocks (\block -> annotateBlock (liveOut lins block) block) fundef
+annotateFun :: FunDef Id Id -> FunDef Occ Occ
+annotateFun FunDef {label, ret, entry, blocks} = FunDef label ret entry (M.intersectionWith annotateBlock liveOuts blocks)
   where
-    lins = liveIns blocks
+    Liveness {liveOuts} = liveness blocks
 
 annotateBlock :: (S.Set Id, S.Set Id) -> Block c Id Id -> Block c Occ Occ
-annotateBlock (xout, fout) Block {xparams, fparams, body, term} = Block (occ nextIn <$> xparams) (occ nextIn <$> fparams) body' (biocc nextOut term)
+annotateBlock (xouts, fouts) Block {xparams, fparams, body, term} = Block (occ nextIn <$> xparams) (occ nextIn <$> fparams) body' (biocc nextOut term)
   where
-    nextOut = M.fromSet (const LiveOut) (xout <> fout)
+    nextOut = M.fromSet (const LiveOut) (xouts <> fouts)
     (nextIn, body') = mapAccumR step (useAt (length body) term nextOut) (zip [0 ..] body)
     step nexts (pos, stmt@(Let dst inst)) =
       ( useAt pos inst (foldr (M.delete . unwrapOp) nexts dst)
@@ -60,10 +63,11 @@ annotateBlock (xout, fout) Block {xparams, fparams, body, term} = Block (occ nex
     useAt i vars nexts = foldr (\v -> M.insert v (At i)) nexts (biList vars)
 
 nextUseIns :: FunDef Id Id -> M.Map BlockId (M.Map Id NextUse, M.Map Id NextUse)
-nextUseIns FunDef {blocks} = M.intersectionWith nextUseIn lins blocks
+nextUseIns FunDef {blocks} = M.mapWithKey nextUseIn blocks
   where
-    lins = liveIns blocks
-    nextUseIn (xins, fins) block = (toMap xparams, toMap fparams)
+    Liveness {liveIns, liveOuts} = liveness blocks
+    nextUseIn bid block = (toMap xparams, toMap fparams)
       where
-        Block {xparams, fparams} = annotateBlock (liveOut lins block) block {xparams = S.toList xins, fparams = S.toList fins}
+        (xins, fins) = liveIns M.! bid
+        Block {xparams, fparams} = annotateBlock (liveOuts M.! bid) block {xparams = S.toList xins, fparams = S.toList fins}
         toMap occs = M.fromList [(var, next) | Occ {var, next} <- occs]

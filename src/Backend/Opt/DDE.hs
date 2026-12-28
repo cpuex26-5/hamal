@@ -18,10 +18,10 @@ hasEffect = \case
   _ -> False
 
 deadDefElim :: Program Id Id -> Program Id Id
-deadDefElim = mapFunDefs deadDefElimF
+deadDefElim = mapFunDefs deadDefElimFun
 
-deadDefElimF :: FunDef Id Id -> FunDef Id Id
-deadDefElimF fundef@FunDef {blocks} = mapBlocks elim fundef
+deadDefElimFun :: FunDef Id Id -> FunDef Id Id
+deadDefElimFun fundef@FunDef {blocks} = mapBlocks elim fundef
   where
     elim :: Block r Id Id -> Block r Id Id
     elim block =

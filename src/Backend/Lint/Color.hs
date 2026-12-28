@@ -3,7 +3,7 @@ module Backend.Lint.Color (callingConvention, consistentAssignment) where
 import Backend.Abi (Abi (..), fabi, xabi)
 import Backend.Asm (Block (..), FReg, FunDef (..), Inst (..), Operand (..), Stmt (..), Terminator (..), XReg (..), operands)
 import Backend.Cfg (successors)
-import Backend.Liveness (liveIns)
+import Backend.Liveness (Liveness (..), liveness)
 import Data.Bifunctor (bimap)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
@@ -42,8 +42,8 @@ consistentAssignment FunDef {entry, blocks} =
   [Violation "use before def" (entry, v) | v <- missing mempty (expect entry)]
     <> concatMap check (M.toList blocks)
   where
-    lins = liveIns blocks
-    expect bid = bimap S.toList S.toList (lins M.! bid)
+    Liveness {liveIns} = liveness blocks
+    expect bid = bimap S.toList S.toList (liveIns M.! bid)
 
     check (bid, block@Block {xparams, fparams, body, term}) =
       concat vss

@@ -2,7 +2,7 @@ module Backend.Ssa (reconstruct, Orig (..)) where
 
 import Backend.Asm (Block (..), FunDef (..), Program, Stmt (..), Terminator (..), traverseFunDefs)
 import Backend.Cfg (definitions, dominanceFrontiers, dominatorTree)
-import Backend.Liveness (liveIns)
+import Backend.Liveness (Liveness (..), liveness)
 import Data.Bifunctor (bimap)
 import Data.Bitraversable (Bitraversable (bitraverse))
 import Data.Map.Strict qualified as M
@@ -34,7 +34,7 @@ insertParams FunDef {label, ret, entry, blocks} = FunDef label ret entry (M.mapW
               (xout, fout) = blockParams M.! join
           _ -> term
 
-    lins = liveIns blocks
+    Liveness {liveIns} = liveness blocks
     frontiers = dominanceFrontiers entry blocks
     origins = M.fromListWith (<>) [(orig, S.singleton bid) | (bid, block) <- M.toList blocks, orig <- definitions block]
     joins = M.map (\os -> fixpoint (\js -> foldMap (frontiers M.!) (os <> js)) S.empty) origins
@@ -44,7 +44,7 @@ insertParams FunDef {label, ret, entry, blocks} = FunDef label ret entry (M.mapW
             let here = S.toList . S.filter (\orig -> bid `S.member` (joins M.! orig))
              in bimap here here
         )
-        lins
+        liveIns
 
 type Env = M.Map Orig Id
 
