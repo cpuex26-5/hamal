@@ -1,4 +1,4 @@
-module Type (TypeF (..), Type (..), typeOfLit) where
+module Type (TypeF (..), Type (..), litType) where
 
 import Basic qualified as B
 import Control.Monad (ap)
@@ -17,8 +17,8 @@ data TypeF v
   | Var v
   deriving stock (Show, Eq, Ord, Functor, Foldable, Traversable)
 
-typeOfLit :: B.Lit -> TypeF v
-typeOfLit = \case
+litType :: B.Lit -> TypeF v
+litType = \case
   B.Unit -> Unit
   B.Bool {} -> Bool
   B.Int {} -> Int

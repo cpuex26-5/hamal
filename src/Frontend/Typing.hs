@@ -19,7 +19,7 @@ import Frontend.SrcSpan (SrcSpan)
 import Frontend.Syntax (FunBind (..))
 import Frontend.Syntax qualified as S
 import Name (Fresh, Id, Symbol, fresh)
-import Type (typeOfLit)
+import Type (litType)
 import Type qualified as T
 
 data TypeError
@@ -73,7 +73,7 @@ unify sspan expected actual = do
 
 infer :: (Error TypeError :> es, Fresh :> es, State Subst :> es, Reader Env :> es) => S.Parsed -> Eff es Annotated
 infer (sspan :< expr) = case expr of
-  S.Lit lit -> pure $ (sspan, typeOfLit lit) :< S.Lit lit
+  S.Lit lit -> pure $ (sspan, litType lit) :< S.Lit lit
   S.Var sym -> do
     ty <- maybe (throwError (UnknownSymbol sspan sym)) pure =<< asks (M.lookup sym)
     pure $ (sspan, ty) :< S.Var sym
