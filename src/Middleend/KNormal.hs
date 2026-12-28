@@ -3,7 +3,6 @@
 module Middleend.KNormal (FunDef (..), GenExp (..), Exp, kNormal, traverseTails, mapTails, foldTails, universe, freeVars, boundVars, funType, subst, alphaRename) where
 
 import Basic (Binder (..), Lit (..), PrimOp (..))
-import Control.Comonad (extract)
 import Control.Comonad.Cofree (Cofree (..))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Cont (ContT (..), evalContT)
@@ -89,16 +88,6 @@ alphaRename e = do
   renaming <- traverse refresh (M.fromSet id (boundVars e))
   pure $ first (renaming M.!) (subst renaming e)
 
-insertLet :: (Fresh :> es) => Type -> Eff es Exp -> (Id -> Eff es Exp) -> Eff es Exp
-insertLet ty rhsM k = do
-  rhs <- rhsM
-  case rhs of
-    Var x -> k x
-    _ -> do
-      name <- fresh "T"
-      body <- k name
-      pure $ Let Binder {name, ty} rhs body
-
 kNormal :: (Fresh :> es) => S.Typed -> Eff es Exp
 kNormal = runReader (M.empty :: M.Map Symbol Id) . go
   where
@@ -124,8 +113,12 @@ kNormal = runReader (M.empty :: M.Map Symbol Id) . go
         binders' <- traverse bind binders
         LetTuple binders' rhs' <$> lift (go body)
       where
-        atom ty = ContT . insertLet ty
-        atomize e = atom (snd (extract e)) (go e)
+        atomize e@((_, ty) :< _) = ContT \k ->
+          go e >>= \case
+            Var x -> k x
+            rhs -> do
+              name <- fresh "T"
+              Let Binder {name, ty} rhs <$> k name
         bindName sym = ContT \k -> do
           ident <- fresh sym
           local (M.insert sym ident) (k ident)

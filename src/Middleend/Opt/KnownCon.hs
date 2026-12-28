@@ -2,25 +2,19 @@ module Middleend.Opt.KnownCon (knownConstructor) where
 
 import Basic (Binder (..), PrimOp (..))
 import Data.Map.Strict qualified as M
-import Effectful (Eff)
-import Effectful.Reader.Static (asks, local, runReader)
 import Middleend.KNormal (Exp, GenExp (..))
-import Name (Id)
 
-type Env = M.Map Id [Id]
-
-knownConstructor :: Exp -> Eff es Exp
-knownConstructor = runReader @Env M.empty . go
+knownConstructor :: Exp -> Exp
+knownConstructor = go M.empty
   where
-    go = \case
-      e@(Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> pure e
-      If cnd thn els -> If cnd <$> go thn <*> go els
+    go env = \case
+      e@(Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> e
+      If cnd thn els -> If cnd (go env thn) (go env els)
       Let binder rhs body -> case rhs of
-        PrimOp (Tuple vars) -> Let binder <$> go rhs <*> local (M.insert binder.name vars) (go body)
-        _ -> Let binder <$> go rhs <*> go body
-      LetRec fundef body -> LetRec <$> traverse (local @Env (const M.empty) . go) fundef <*> go body
-      LetJoin fundef body -> LetJoin <$> traverse go fundef <*> go body
-      LetTuple binders rhs body ->
-        asks @Env (M.lookup rhs) >>= \case
-          Nothing -> LetTuple binders rhs <$> local (M.insert rhs ((.name) <$> binders)) (go body)
-          Just vars -> foldr (\(binder, var) k -> Let binder (Var var) <$> k) (go body) (zip binders vars)
+        PrimOp (Tuple vars) -> Let binder (go env rhs) (go (M.insert binder.name vars env) body)
+        _ -> Let binder (go env rhs) (go env body)
+      LetRec fundef body -> LetRec (go M.empty <$> fundef) (go env body)
+      LetJoin fundef body -> LetJoin (go env <$> fundef) (go env body)
+      LetTuple binders rhs body -> case M.lookup rhs env of
+        Nothing -> LetTuple binders rhs (go (M.insert rhs ((.name) <$> binders) env) body)
+        Just vars -> foldr (uncurry Let) (go env body) (zip binders (Var <$> vars))

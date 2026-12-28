@@ -87,10 +87,10 @@ compile Config {iterLimit, inlineLimit} input = runFresh do
           , ("loopify", [], loopify)
           , ("beta", [betaNormal], copyPropagate)
           , ("assoc", [assocNormal], pure . assocLet)
-          , ("knowncon", [], knownConstructor)
-          , ("cse", [], commonSubexprElim)
+          , ("knowncon", [], pure . knownConstructor)
+          , ("cse", [], pure . commonSubexprElim)
           , ("constremat", [], localizeConsts)
-          , ("constfold", [], constFold)
+          , ("constfold", [], pure . constFold)
           , ("dce", [], deadCodeElim)
           ]
 

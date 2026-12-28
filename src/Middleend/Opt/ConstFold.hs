@@ -3,45 +3,26 @@ module Middleend.Opt.ConstFold (constFold) where
 import Basic (Binder (..), Cmp (..), Lit (..), PrimOp (..), compareOf)
 import Data.Bits (shiftL, shiftR, xor)
 import Data.Map.Strict qualified as M
-import Effectful (Eff)
-import Effectful.Reader.Static (asks, local, runReader)
 import Imm (UImm (..))
 import Middleend.KNormal (Exp, GenExp (..))
-import Name (Id)
 
-type Env = M.Map Id Lit
-
-constFold :: Exp -> Eff es Exp
-constFold = runReader @Env M.empty . go
+constFold :: Exp -> Exp
+constFold = go M.empty
   where
-    lookupM = asks @Env . M.lookup
-
-    valueOf = \case
-      Lit lit -> pure $ Just lit
-      Var x -> lookupM x
-      _ -> pure Nothing
-
-    go = \case
-      e@(Lit {}; App {}; Jump {}) -> pure e
-      e@(Var x) -> maybe e Lit <$> lookupM x
-      e@(PrimOp op) -> do
-        args <- traverse lookupM op
-        pure $ maybe e Lit (evalOp =<< sequenceA args)
-      If cnd thn els -> do
-        cnd' <- lookupM cnd
-        thn' <- go thn
-        els' <- go els
-        pure $ case cnd' of
-          Just (Bool True) -> thn'
-          Just (Bool False) -> els'
-          _ -> If cnd thn' els'
-      Let binder rhs body -> do
-        rhs' <- go rhs
-        val <- valueOf rhs'
-        Let binder rhs' <$> maybe id (local . M.insert binder.name) val (go body)
-      LetRec fundef body -> LetRec <$> traverse go fundef <*> go body
-      LetJoin fundef body -> LetJoin <$> traverse go fundef <*> go body
-      LetTuple binders x body -> LetTuple binders x <$> go body
+    go env = \case
+      e@(Lit {}; App {}; Jump {}) -> e
+      e@(Var x) -> maybe e Lit (M.lookup x env)
+      e@(PrimOp op) -> maybe e Lit (evalOp =<< traverse (`M.lookup` env) op)
+      If cnd thn els -> case M.lookup cnd env of
+        Just (Bool True) -> go env thn
+        Just (Bool False) -> go env els
+        _ -> If cnd (go env thn) (go env els)
+      Let binder rhs body -> case go env rhs of
+        Lit lit -> Let binder (Lit lit) (go (M.insert binder.name lit env) body)
+        rhs' -> Let binder rhs' (go env body)
+      LetRec fundef body -> LetRec (go env <$> fundef) (go env body)
+      LetJoin fundef body -> LetJoin (go env <$> fundef) (go env body)
+      LetTuple binders rhs body -> LetTuple binders rhs (go env body)
 
 evalOp :: PrimOp Lit -> Maybe Lit
 evalOp = \case

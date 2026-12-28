@@ -2,12 +2,8 @@ module Middleend.Opt.CSE (commonSubexprElim) where
 
 import Basic (Binder (..), PrimOp (..))
 import Data.Map.Strict qualified as M
-import Effectful (Eff)
-import Effectful.Reader.Static (asks, local, runReader)
 import Middleend.KNormal (Exp, GenExp (..))
 import Name (Id)
-
-type Env = M.Map (PrimOp Id) Id
 
 canonical :: PrimOp Id -> Maybe (PrimOp Id)
 canonical = \case
@@ -18,20 +14,16 @@ canonical = \case
   FMul lhs rhs -> Just $ FMul (lhs `min` rhs) (lhs `max` rhs)
   (Array {}; Get {}; Put {}; In {}; Out {}; Coerce {}) -> Nothing
 
-commonSubexprElim :: Exp -> Eff es Exp
-commonSubexprElim = runReader @Env M.empty . go
+commonSubexprElim :: Exp -> Exp
+commonSubexprElim = go M.empty
   where
-    go = \case
-      e@(Lit {}; Var {}; App {}; Jump {}) -> pure e
-      e@(PrimOp op) ->
-        asks (\env -> canonical op >>= (`M.lookup` env)) >>= \case
-          Nothing -> pure e
-          Just var -> pure (Var var)
-      If cnd thn els -> If cnd <$> go thn <*> go els
-      Let binder rhs body ->
-        go rhs >>= \rhs' -> case rhs' of
-          PrimOp op | Just k <- canonical op -> Let binder rhs' <$> local (M.insert k binder.name) (go body)
-          _ -> Let binder rhs' <$> go body
-      LetRec fundef body -> LetRec <$> traverse (local @Env (const M.empty) . go) fundef <*> go body
-      LetJoin fundef body -> LetJoin <$> traverse go fundef <*> go body
-      LetTuple binders rhs body -> LetTuple binders rhs <$> go body
+    go env = \case
+      e@(Lit {}; Var {}; App {}; Jump {}) -> e
+      e@(PrimOp op) -> maybe e Var (canonical op >>= (`M.lookup` env))
+      If cnd thn els -> If cnd (go env thn) (go env els)
+      Let binder rhs body -> case go env rhs of
+        rhs'@(PrimOp op) | Just k <- canonical op -> Let binder rhs' (go (M.insert k binder.name env) body)
+        rhs' -> Let binder rhs' (go env body)
+      LetRec fundef body -> LetRec (go M.empty <$> fundef) (go env body)
+      LetJoin fundef body -> LetJoin (go env <$> fundef) (go env body)
+      LetTuple binders rhs body -> LetTuple binders rhs (go env body)
