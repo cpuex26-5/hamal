@@ -12,7 +12,7 @@ import Effectful (Eff, (:>))
 import Effectful.Output.Static.Local.List (Output, output, runOutput)
 import Fixpoint (fixpoint)
 import Log (Log, logMsg)
-import Middleend.KNormal (FunDef (..), universe)
+import Middleend.KNormal (FunDef (..), boundVars, universe)
 import Middleend.KNormal qualified as K
 import Name (Id, Label (Local))
 import Pretty qualified as P
@@ -58,39 +58,29 @@ freeVars = \case
   LetTuple binders rhs body -> (S.singleton rhs <> freeVars body) S.\\ S.fromList ((.name) <$> binders)
 
 knownFuns :: S.Set Id -> K.Exp -> S.Set Id
-knownFuns statics kexp = M.keysSet (fixpoint step top)
+knownFuns statics kexp = fixpoint step (M.keysSet calls)
   where
-    top = go kexp
+    step known = S.filter (\f -> (calls M.! f) `S.isSubsetOf` known) known
+    calls =
+      M.fromList
+        [ (fundef.name, callees)
+        | K.LetRec fundef _ <- universe kexp
+        , let (values, callees) = freeUses fundef
+        , S.null values
+        ]
+    freeUses FunDef {params, rhs} = (values S.\\ statics S.\\ locals, callees S.\\ locals)
       where
-        go = \case
-          (K.Lit {}; K.Var {}; K.PrimOp {}; K.App {}; K.Jump {}) -> M.empty
-          K.If _ thn els -> go thn <> go els
-          K.Let _ rhs body -> go rhs <> go body
-          K.LetRec fundef@FunDef {name, rhs} body -> M.singleton name fundef <> go rhs <> go body
-          K.LetJoin FunDef {rhs} body -> go rhs <> go body
-          K.LetTuple _ _ body -> go body
+        (values, callees) = foldMap uses (universe rhs)
+        locals = S.fromList ((.name) <$> params) <> boundVars rhs
 
-    step known = M.filter (\FunDef {params, rhs} -> fvK (M.keysSet known) rhs `S.isSubsetOf` S.fromList ((.name) <$> params)) known
-    fvK known expr = go expr S.\\ statics
-      where
-        isKnown f = f `S.member` known
-        go = \case
-          K.Lit {} -> S.empty
-          K.Var ident -> S.singleton ident
-          K.PrimOp op -> foldMap S.singleton op
-          K.App fun args | isKnown fun -> S.fromList args
-          K.App fun args -> S.fromList $ fun : args
-          K.Jump join args -> S.fromList $ join : args
-          K.If cnd thn els -> S.singleton cnd <> go thn <> go els
-          K.Let binder rhs body -> go rhs <> (S.delete binder.name (go body))
-          K.LetJoin FunDef {name, params, rhs} body -> (go rhs S.\\ S.fromList (name : ((.name) <$> params))) <> S.delete name (go body)
-          K.LetRec FunDef {name, params, rhs} body
-            | name `S.member` fvBody -> S.delete name $ actualFv <> fvBody
-            | otherwise -> fvBody
-            where
-              fvBody = go body
-              actualFv = go rhs S.\\ S.fromList (name : ((.name) <$> params))
-          K.LetTuple binders rhs body -> S.singleton rhs <> go body S.\\ S.fromList ((.name) <$> binders)
+    uses = \case
+      (K.Lit {}; K.Let {}; K.LetRec {}; K.LetJoin {}) -> mempty
+      K.Var x -> (S.singleton x, mempty)
+      K.PrimOp op -> (foldMap S.singleton op, mempty)
+      K.App fun args -> (S.fromList args, S.singleton fun)
+      K.Jump _ args -> (S.fromList args, mempty)
+      K.If cnd _ _ -> (S.singleton cnd, mempty)
+      K.LetTuple _ rhs _ -> (S.singleton rhs, mempty)
 
 staticAlloc :: K.Exp -> (Int32, M.Map Id Int32)
 staticAlloc = second M.fromList . mapAccumL (\offset (ident, size) -> (offset + size, (ident, offset))) 0 . go M.empty
