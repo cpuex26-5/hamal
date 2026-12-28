@@ -93,7 +93,6 @@ library
     Middleend.Opt.KnownCon
     Middleend.Opt.Localize
     Middleend.Opt.Loopify
-    Middleend.Opt.TupleFlatten
     Name
     Pretty
     Type

@@ -83,8 +83,7 @@ compile Config {iterLimit, inlineLimit} input = runFresh do
           if knorm == next then pure next else mOptimize (iter + 1) next
       where
         passes =
-          [ -- ("flatten", [], flattenArgs)
-            ("inline", [], inlining inlineLimit)
+          [ ("inline", [], inlining inlineLimit)
           , ("loopify", [], loopify)
           , ("beta", [betaNormal], copyPropagate)
           , ("assoc", [assocNormal], pure . assocLet)
