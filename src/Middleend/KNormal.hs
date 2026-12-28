@@ -1,14 +1,16 @@
-module Middleend.KNormal (FunBind (..), Exp (..), kNormal, freeVars, funType) where
+module Middleend.KNormal (FunBind (..), Exp (..), kNormal, traverseTails, mapTails, foldTails, freeVars, funType) where
 
 import Basic (Binder (..), Lit (..), PrimOp (..))
 import Control.Comonad (extract)
 import Control.Comonad.Cofree (Cofree (..))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Cont (ContT (..), evalContT)
+import Data.Functor.Const (Const (..))
+import Data.Functor.Identity (Identity (..))
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Effectful (Eff, (:>))
-import Effectful.Reader.Static (Reader, asks, local, runReader)
+import Effectful.Reader.Static (asks, local, runReader)
 import Frontend.Syntax qualified as S
 import Name (Fresh, Id, Symbol, fresh)
 import Pretty qualified as P
@@ -49,6 +51,23 @@ instance Pretty Exp where
       P.letFun "let join" (P.target name) (parens . pretty <$> params) (pretty ret) (pretty rhs) (pretty body)
     LetTuple binders rhs body -> P.letIn (tupled (pretty <$> binders)) (pretty rhs) (pretty body)
 
+traverseTails :: (Applicative f) => (Exp -> f Exp) -> Exp -> f Exp
+traverseTails f = go
+  where
+    go = \case
+      leaf@(Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> f leaf
+      If cnd thn els -> If cnd <$> go thn <*> go els
+      Let binder rhs body -> Let binder rhs <$> go body
+      LetRec fb body -> LetRec fb <$> go body
+      LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
+      LetTuple binders rhs body -> LetTuple binders rhs <$> go body
+
+mapTails :: (Exp -> Exp) -> Exp -> Exp
+mapTails f = runIdentity . traverseTails (Identity . f)
+
+foldTails :: (Monoid m) => (Exp -> m) -> Exp -> m
+foldTails f = getConst . traverseTails (Const . f)
+
 freeVars :: Exp -> S.Set Id
 freeVars = \case
   Lit {} -> S.empty
@@ -74,37 +93,36 @@ insertLet ty scrutM k = do
 
 kNormal :: (Fresh :> es) => S.Typed -> Eff es Exp
 kNormal = runReader (M.empty :: M.Map Symbol Id) . go
-
-go :: (Fresh :> es, Reader (M.Map Symbol Id) :> es) => S.Typed -> Eff es Exp
-go (_ :< t) = evalContT $ case t of
-  S.Lit lit -> pure $ Lit lit
-  S.Cmp cmp lhs rhs -> do
-    lhs' <- atomize lhs
-    rhs' <- atomize rhs
-    pure $ PrimOp (Set cmp lhs' rhs')
-  S.Var sym -> Var <$> lift (asks (M.findWithDefault (error "kNormal(unreachable)") sym))
-  S.PrimOp op -> PrimOp <$> traverse atomize op
-  S.If cnd thn els -> If <$> atomize cnd <*> lift (go thn) <*> lift (go els)
-  S.Let binder rhs body -> do
-    rhs' <- lift (go rhs)
-    binder' <- bind binder
-    body' <- lift (go body)
-    pure $ Let binder' rhs' body'
-  S.LetRec S.FunBind {name, params, ret, rhs} body -> do
-    name' <- bindName name
-    (params', rhs') <- lift . evalContT $ do
-      params' <- traverse bind params
-      (params',) <$> lift (go rhs)
-    LetRec FunBind {name = name', params = params', ret, rhs = rhs'} <$> lift (go body)
-  S.App fun params -> App <$> atomize fun <*> traverse atomize params
-  S.LetTuple binders rhs body -> do
-    rhs' <- atomize rhs
-    binders' <- traverse bind binders
-    LetTuple binders' rhs' <$> lift (go body)
   where
-    atom ty = ContT . insertLet ty
-    atomize e = atom (snd (extract e)) (go e)
-    bindName sym = ContT \k -> do
-      ident <- fresh sym
-      local (M.insert sym ident) (k ident)
-    bind b = Binder <$> bindName b.name <*> pure b.ty
+    go (_ :< t) = evalContT $ case t of
+      S.Lit lit -> pure $ Lit lit
+      S.Cmp cmp lhs rhs -> do
+        lhs' <- atomize lhs
+        rhs' <- atomize rhs
+        pure $ PrimOp (Set cmp lhs' rhs')
+      S.Var sym -> Var <$> lift (asks (M.findWithDefault (error "kNormal(unreachable)") sym))
+      S.PrimOp op -> PrimOp <$> traverse atomize op
+      S.If cnd thn els -> If <$> atomize cnd <*> lift (go thn) <*> lift (go els)
+      S.Let binder rhs body -> do
+        rhs' <- lift (go rhs)
+        binder' <- bind binder
+        body' <- lift (go body)
+        pure $ Let binder' rhs' body'
+      S.LetRec S.FunBind {name, params, ret, rhs} body -> do
+        name' <- bindName name
+        (params', rhs') <- lift . evalContT $ do
+          params' <- traverse bind params
+          (params',) <$> lift (go rhs)
+        LetRec FunBind {name = name', params = params', ret, rhs = rhs'} <$> lift (go body)
+      S.App fun params -> App <$> atomize fun <*> traverse atomize params
+      S.LetTuple binders rhs body -> do
+        rhs' <- atomize rhs
+        binders' <- traverse bind binders
+        LetTuple binders' rhs' <$> lift (go body)
+      where
+        atom ty = ContT . insertLet ty
+        atomize e = atom (snd (extract e)) (go e)
+        bindName sym = ContT \k -> do
+          ident <- fresh sym
+          local (M.insert sym ident) (k ident)
+        bind b = Binder <$> bindName b.name <*> pure b.ty

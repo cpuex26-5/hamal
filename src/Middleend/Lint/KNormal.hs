@@ -60,7 +60,7 @@ joinScoped = go S.empty
       App fun args -> asValue (fun : args)
       jump@(Jump join args) -> asValue args <> [Violation "jump out of scope" jump | join `S.notMember` joins]
       If cnd thn els -> asValue [cnd] <> go joins thn <> go joins els
-      Let _ rhs body -> go joins rhs <> go joins body
+      Let _ rhs body -> go S.empty rhs <> go joins body
       LetRec FunBind {rhs} body -> go S.empty rhs <> go joins body
       LetJoin FunBind {name, rhs} body ->
         go joins' rhs <> go joins' body
