@@ -1,12 +1,13 @@
 {-# LANGUAGE TemplateHaskell #-}
 
-module Middleend.KNormal (FunDef (..), GenExp (..), Exp, kNormal, traverseTails, mapTails, foldTails, universe, freeVars, funType) where
+module Middleend.KNormal (FunDef (..), GenExp (..), Exp, kNormal, traverseTails, mapTails, foldTails, universe, freeVars, boundVars, funType) where
 
 import Basic (Binder (..), Lit (..), PrimOp (..))
 import Control.Comonad (extract)
 import Control.Comonad.Cofree (Cofree (..))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Cont (ContT (..), evalContT)
+import Data.Bifoldable (Bifoldable (bifoldMap))
 import Data.Bifunctor.TH (deriveBifoldable, deriveBifunctor)
 import Data.Functor.Const (Const (..))
 import Data.Functor.Identity (Identity (..))
@@ -41,20 +42,10 @@ data GenExp b v
 
 type Exp = GenExp Id Id
 
-instance Pretty Exp where
-  pretty = \case
-    Lit lit -> pretty lit
-    Var ident -> pretty ident
-    PrimOp op -> pretty op
-    App fun args -> hsep (pretty fun : (pretty <$> args))
-    Jump j args -> hsep ("jump" : P.target j : (pretty <$> args))
-    If cnd thn els -> P.ifThenElse (pretty cnd) (pretty thn) (pretty els)
-    Let binder rhs body -> P.letIn (pretty binder) (pretty rhs) (pretty body)
-    LetRec FunDef {name, params, ret, rhs} body ->
-      P.letFun "let rec" (pretty name) (parens . pretty <$> params) (pretty ret) (pretty rhs) (pretty body)
-    LetJoin FunDef {name, params, ret, rhs} body ->
-      P.letFun "let join" (P.target name) (parens . pretty <$> params) (pretty ret) (pretty rhs) (pretty body)
-    LetTuple binders rhs body -> P.letIn (tupled (pretty <$> binders)) (pretty rhs) (pretty body)
+deriveBifunctor ''FunDef
+deriveBifoldable ''FunDef
+deriveBifunctor ''GenExp
+deriveBifoldable ''GenExp
 
 traverseTails :: (Applicative f) => (Exp -> f Exp) -> Exp -> f Exp
 traverseTails f = go
@@ -84,17 +75,10 @@ universe e =
     LetTuple _ _ body -> universe body
 
 freeVars :: Exp -> S.Set Id
-freeVars = \case
-  Lit {} -> S.empty
-  Var ident -> S.singleton ident
-  PrimOp op -> foldMap S.singleton op
-  If cnd thn els -> S.singleton cnd <> freeVars thn <> freeVars els
-  App fun args -> S.fromList $ fun : args
-  Jump join args -> S.fromList $ join : args
-  Let binder rhs body -> freeVars rhs <> (S.delete binder.name (freeVars body))
-  LetRec FunDef {name, params, rhs} body -> S.difference (freeVars rhs) (S.fromList (name : ((.name) <$> params))) <> S.delete name (freeVars body)
-  LetJoin FunDef {name, params, rhs} body -> S.difference (freeVars rhs) (S.fromList (name : ((.name) <$> params))) <> S.delete name (freeVars body)
-  LetTuple binders rhs body -> S.singleton rhs <> (freeVars body S.\\ S.fromList ((.name) <$> binders))
+freeVars e = bifoldMap mempty S.singleton e S.\\ boundVars e
+
+boundVars :: Exp -> S.Set Id
+boundVars = bifoldMap S.singleton mempty
 
 insertLet :: (Fresh :> es) => Type -> Eff es Exp -> (Id -> Eff es Exp) -> Eff es Exp
 insertLet ty rhsM k = do
@@ -138,7 +122,17 @@ kNormal = runReader (M.empty :: M.Map Symbol Id) . go
           local (M.insert sym ident) (k ident)
         bind b = Binder <$> bindName b.name <*> pure b.ty
 
-deriveBifunctor ''FunDef
-deriveBifoldable ''FunDef
-deriveBifunctor ''GenExp
-deriveBifoldable ''GenExp
+instance Pretty Exp where
+  pretty = \case
+    Lit lit -> pretty lit
+    Var ident -> pretty ident
+    PrimOp op -> pretty op
+    App fun args -> hsep (pretty fun : (pretty <$> args))
+    Jump j args -> hsep ("jump" : P.target j : (pretty <$> args))
+    If cnd thn els -> P.ifThenElse (pretty cnd) (pretty thn) (pretty els)
+    Let binder rhs body -> P.letIn (pretty binder) (pretty rhs) (pretty body)
+    LetRec FunDef {name, params, ret, rhs} body ->
+      P.letFun "let rec" (pretty name) (parens . pretty <$> params) (pretty ret) (pretty rhs) (pretty body)
+    LetJoin FunDef {name, params, ret, rhs} body ->
+      P.letFun "let join" (P.target name) (parens . pretty <$> params) (pretty ret) (pretty rhs) (pretty body)
+    LetTuple binders rhs body -> P.letIn (tupled (pretty <$> binders)) (pretty rhs) (pretty body)

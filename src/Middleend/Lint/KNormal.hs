@@ -1,11 +1,12 @@
 module Middleend.Lint.KNormal (assocNormal, betaNormal, uniqueBinding, wellScoped, joinScoped) where
 
 import Basic (Binder (..))
+import Data.Bifoldable (bifoldMap)
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Lint (Lint, Violation (Violation))
-import Middleend.KNormal (Exp, FunDef (..), GenExp (..), funType, universe)
+import Middleend.KNormal (Exp, FunDef (..), GenExp (..), universe)
 
 assocNormal :: Lint Exp
 assocNormal e = [Violation "let in rhs" b.name | Let b (Let {}; LetRec {}; LetTuple {}) _ <- universe e]
@@ -16,13 +17,7 @@ betaNormal e = [Violation "let-bound var" b.name | Let b (Var _) _ <- universe e
 uniqueBinding :: Lint Exp
 uniqueBinding e = [Violation "rebound" u | (u, n) <- M.toList counts, n > (1 :: Int)]
   where
-    counts = M.fromListWith (+) [(name, 1) | Binder {name} <- foldMap binders (universe e)]
-    binders = \case
-      (Lit {}; Var {}; PrimOp {}; App {}; Jump {}; If {}) -> []
-      Let b _ _ -> [b]
-      LetRec fundef@FunDef {name, params} _ -> Binder name (funType fundef) : params
-      LetJoin fundef@FunDef {name, params} _ -> Binder name (funType fundef) : params
-      LetTuple bs _ _ -> bs
+    counts = M.fromListWith (+) [(name, 1) | name <- S.toList $ bifoldMap S.singleton mempty e]
 
 wellScoped :: Lint Exp
 wellScoped = go S.empty
