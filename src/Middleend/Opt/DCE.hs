@@ -4,7 +4,7 @@ import Basic (Binder (..), PrimOp (..))
 import Data.Set qualified as S
 import Effectful (Eff, (:>))
 import Log (Log, logMsg)
-import Middleend.KNormal (Exp (..), FunDef (..), freeVars)
+import Middleend.KNormal (Exp, FunDef (..), GenExp (..), freeVars)
 
 isPure :: Exp -> Bool
 isPure = \case

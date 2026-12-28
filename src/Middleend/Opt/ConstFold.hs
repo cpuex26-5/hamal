@@ -6,7 +6,7 @@ import Data.Map.Strict qualified as M
 import Effectful (Eff)
 import Effectful.Reader.Static (asks, local, runReader)
 import Imm (UImm (..))
-import Middleend.KNormal (Exp (..))
+import Middleend.KNormal (Exp, GenExp (..))
 import Name (Id)
 
 type Env = M.Map Id Lit

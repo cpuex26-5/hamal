@@ -6,8 +6,8 @@ import Data.List (transpose)
 import Data.Traversable (for)
 import Effectful (Eff, (:>))
 import Log (Log, logMsg)
-import Middleend.KNormal (Exp (..), FunDef (..), foldTails, mapTails)
-import Name (Fresh, refresh, refreshAnn)
+import Middleend.KNormal (Exp, FunDef (..), GenExp (..), foldTails, mapTails)
+import Name (Fresh, Id, refresh, refreshAnn)
 
 loopify :: (Fresh :> es, Log :> es) => Exp -> Eff es Exp
 loopify = \case
@@ -22,14 +22,14 @@ loopify = \case
         LetRec <$> toLoop varying fundef <*> loopify body
     | otherwise -> LetRec <$> traverse loopify fundef <*> loopify body
 
-varyingParams :: FunDef Exp -> Maybe [Bool]
+varyingParams :: FunDef Id Exp -> Maybe [Bool]
 varyingParams FunDef {name, params, rhs}
   | null funs || any (/= name) funs = Nothing
   | otherwise = Just [any (/= param) args | param : args <- transpose (((.name) <$> params) : argss)]
   where
     (funs, argss) = unzip $ foldTails (\case App fun args -> [(fun, args)]; _ -> []) rhs
 
-toLoop :: (Fresh :> es) => [Bool] -> FunDef Exp -> Eff es (FunDef Exp)
+toLoop :: (Fresh :> es) => [Bool] -> FunDef Id Exp -> Eff es (FunDef Id Exp)
 toLoop varying fundef@FunDef {name, params, rhs} = do
   join <- refreshAnn "join" name
   params' <- for (zip varying params) \(varies, param) ->

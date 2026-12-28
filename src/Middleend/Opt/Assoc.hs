@@ -1,6 +1,6 @@
 module Middleend.Opt.Assoc (assocLet) where
 
-import Middleend.KNormal (Exp (..))
+import Middleend.KNormal (Exp, GenExp (..))
 
 assocLet :: Exp -> Exp
 assocLet = \case

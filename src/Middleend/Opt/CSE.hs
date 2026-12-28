@@ -4,7 +4,7 @@ import Basic (Binder (..), PrimOp (..))
 import Data.Map.Strict qualified as M
 import Effectful (Eff)
 import Effectful.Reader.Static (asks, local, runReader)
-import Middleend.KNormal (Exp (..))
+import Middleend.KNormal (Exp, GenExp (..))
 import Name (Id)
 
 type Env = M.Map (PrimOp Id) Id

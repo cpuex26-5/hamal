@@ -307,7 +307,7 @@ evalBody m =
     [] -> a
     _ -> error $ "unreachable(evalBody): remain stmts" <> show s'
 
-vFunc :: (Fresh :> es, Reader Statics :> es) => C.FunDef C.Exp -> Eff es (FunDef Id Id)
+vFunc :: (Fresh :> es, Reader Statics :> es) => C.FunDef Id C.Exp -> Eff es (FunDef Id Id)
 vFunc C.FunDef {name, params, ret, rhs} | SomeClass @c cret <- classOf ret = do
   statics <- M.toList <$> asks @Statics (`M.restrictKeys` C.freeVars rhs)
   let

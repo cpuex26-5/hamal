@@ -1,10 +1,13 @@
-module Middleend.KNormal (FunDef (..), Exp (..), kNormal, traverseTails, mapTails, foldTails, universe, freeVars, funType) where
+{-# LANGUAGE TemplateHaskell #-}
+
+module Middleend.KNormal (FunDef (..), GenExp (..), Exp, kNormal, traverseTails, mapTails, foldTails, universe, freeVars, funType) where
 
 import Basic (Binder (..), Lit (..), PrimOp (..))
 import Control.Comonad (extract)
 import Control.Comonad.Cofree (Cofree (..))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Cont (ContT (..), evalContT)
+import Data.Bifunctor.TH (deriveBifoldable, deriveBifunctor)
 import Data.Functor.Const (Const (..))
 import Data.Functor.Identity (Identity (..))
 import Data.Map.Strict qualified as M
@@ -17,24 +20,26 @@ import Pretty qualified as P
 import Prettyprinter (Pretty (..), hsep, parens, tupled)
 import Type (Type (..), TypeF (Fun))
 
-data FunDef r = FunDef {name :: Id, params :: [Binder Id Type], ret :: Type, rhs :: r}
+data FunDef b r = FunDef {name :: b, params :: [Binder b Type], ret :: Type, rhs :: r}
   deriving stock (Show, Eq, Ord, Functor, Foldable, Traversable)
 
-funType :: FunDef r -> Type
+funType :: FunDef b r -> Type
 funType FunDef {params, ret = Type cod} = Type (Fun [dom | Binder {ty = Type dom} <- params] cod)
 
-data Exp
+data GenExp b v
   = Lit Lit
-  | Var Id
-  | PrimOp (PrimOp Id)
-  | App Id [Id]
-  | Jump Id [Id]
-  | If Id Exp Exp
-  | Let (Binder Id Type) Exp Exp
-  | LetRec (FunDef Exp) Exp
-  | LetJoin (FunDef Exp) Exp
-  | LetTuple [Binder Id Type] Id Exp
-  deriving stock (Show, Eq, Ord)
+  | Var v
+  | PrimOp (PrimOp v)
+  | App v [v]
+  | Jump v [v]
+  | If v (GenExp b v) (GenExp b v)
+  | Let (Binder b Type) (GenExp b v) (GenExp b v)
+  | LetRec (FunDef b (GenExp b v)) (GenExp b v)
+  | LetJoin (FunDef b (GenExp b v)) (GenExp b v)
+  | LetTuple [Binder b Type] v (GenExp b v)
+  deriving stock (Show, Eq, Ord, Functor, Foldable)
+
+type Exp = GenExp Id Id
 
 instance Pretty Exp where
   pretty = \case
@@ -132,3 +137,8 @@ kNormal = runReader (M.empty :: M.Map Symbol Id) . go
           ident <- fresh sym
           local (M.insert sym ident) (k ident)
         bind b = Binder <$> bindName b.name <*> pure b.ty
+
+deriveBifunctor ''FunDef
+deriveBifoldable ''FunDef
+deriveBifunctor ''GenExp
+deriveBifoldable ''GenExp

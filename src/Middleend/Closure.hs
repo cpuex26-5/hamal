@@ -30,14 +30,14 @@ data Exp
   | If Id Exp Exp
   | Let (Binder Id Type) Exp Exp
   | LetCls [Binder Id Type] Id Exp
-  | LetJoin (FunDef Exp) Exp
+  | LetJoin (FunDef Id Exp) Exp
   | LetTuple [Binder Id Type] Id Exp
   deriving stock (Eq, Show)
 
 data Program = Program
   { statics :: M.Map Id Int32
   , heapBase :: Int32
-  , fundefs :: [FunDef Exp]
+  , fundefs :: [FunDef Id Exp]
   , main :: Exp
   }
   deriving stock (Eq, Show)
@@ -122,12 +122,12 @@ closureConvert kexp = do
           K.LetJoin fundef@FunDef {name, params} _ -> Binder name (K.funType fundef) : params
           K.LetTuple binders _ _ -> binders
 
-    go :: (Output (FunDef Exp) :> es, Log :> es) => K.Exp -> Eff es Exp
+    go :: (Output (FunDef Id Exp) :> es, Log :> es) => K.Exp -> Eff es Exp
     go = \case
       K.Lit lit -> pure $ Lit lit
       K.Var ident -> pure $ Var ident
       K.PrimOp op -> pure $ PrimOp op
-      K.App fun args | fun `S.member` known -> logMsg ("directly applying: " <> show (K.App fun args)) $> AppDir (Local fun) args
+      K.App fun args | fun `S.member` known -> logMsg ("directly applying: " <> show @K.Exp (K.App fun args)) $> AppDir (Local fun) args
       K.App fun args -> pure $ AppCls fun args
       K.Jump join args -> pure $ Jump join args
       K.If cnd thn els -> If cnd <$> go thn <*> go els

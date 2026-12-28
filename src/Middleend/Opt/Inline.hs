@@ -8,7 +8,7 @@ import Data.Set qualified as S
 import Effectful (Eff, (:>))
 import Effectful.Reader.Static (asks, local, runReader)
 import Log (Log, logMsg)
-import Middleend.KNormal (Exp (..), FunDef (..), freeVars)
+import Middleend.KNormal (Exp, FunDef (..), GenExp (..), freeVars)
 import Name (Fresh, Id, refresh)
 import Type (Type)
 
