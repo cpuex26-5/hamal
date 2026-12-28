@@ -1,4 +1,4 @@
-module Middleend.Opt.Beta (betaConvert) where
+module Middleend.Opt.CopyPropagate (copyPropagate) where
 
 import Basic (Binder (..))
 import Data.Map.Strict qualified as M
@@ -10,8 +10,8 @@ import Name (Id)
 
 type Env = M.Map Id Id
 
-betaConvert :: (Log :> es) => Exp -> Eff es Exp
-betaConvert = runReader @Env M.empty . go
+copyPropagate :: (Log :> es) => Exp -> Eff es Exp
+copyPropagate = runReader @Env M.empty . go
   where
     go :: (Log :> es, Reader Env :> es) => Exp -> Eff es Exp
     go = \case
@@ -27,8 +27,8 @@ betaConvert = runReader @Env M.empty . go
             logMsg ("beta reduction: " <> show binder.name <> " -> " <> show bound)
             local (M.insert binder.name bound) (go body)
           rhs' -> Let binder rhs' <$> go body
-      LetRec funbind body -> LetRec <$> traverse go funbind <*> go body
-      LetJoin funbind body -> LetJoin <$> traverse go funbind <*> go body
+      LetRec fb body -> LetRec <$> traverse go fb <*> go body
+      LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
       LetTuple binders rhs body -> LetTuple binders <$> beta rhs <*> go body
       where
         beta ident = asks (M.findWithDefault ident ident)

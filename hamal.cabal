@@ -85,14 +85,14 @@ library
     Middleend.Lint.Closure
     Middleend.Lint.KNormal
     Middleend.Opt.Assoc
-    Middleend.Opt.Beta
     Middleend.Opt.ConstFold
+    Middleend.Opt.CopyPropagate
     Middleend.Opt.CSE
     Middleend.Opt.DCE
     Middleend.Opt.Inline
     Middleend.Opt.KnownCon
+    Middleend.Opt.Localize
     Middleend.Opt.Loopify
-    Middleend.Opt.Rematerialize
     Middleend.Opt.TupleFlatten
     Name
     Pretty

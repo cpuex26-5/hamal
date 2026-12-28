@@ -1,4 +1,4 @@
-module Middleend.Opt.Rematerialize (constRemat) where
+module Middleend.Opt.Localize (localizeConsts) where
 
 import Basic (Binder (..), Lit (..))
 import Control.Monad (unless)
@@ -17,12 +17,12 @@ type LEnv = M.Map Id Lit
 
 type REnv = M.Map Id Id
 
-constRemat :: (Fresh :> es, Log :> es) => Exp -> Eff es Exp
-constRemat = runReader @REnv M.empty . runReader @LEnv M.empty . go
+localizeConsts :: (Fresh :> es, Log :> es) => Exp -> Eff es Exp
+localizeConsts = runReader @REnv M.empty . runReader @LEnv M.empty . go
   where
     lookupM = asks @LEnv . M.lookup
     rename x = asks @REnv (M.findWithDefault x x)
-    valueOf = \case
+    lookupLit = \case
       Lit lit -> pure $ Just lit
       Var x -> lookupM x
       _ -> pure Nothing
@@ -36,15 +36,15 @@ constRemat = runReader @REnv M.empty . runReader @LEnv M.empty . go
       If cnd thn els -> If <$> rename cnd <*> go thn <*> go els
       Let binder rhs body -> do
         rhs' <- go rhs
-        valueM <- valueOf rhs'
-        Let binder rhs' <$> maybe id (local . M.insert binder.name) valueM (go body)
+        lit <- lookupLit rhs'
+        Let binder rhs' <$> maybe id (local . M.insert binder.name) lit (go body)
       LetTuple binders rhs body -> LetTuple binders <$> rename rhs <*> go body
       LetJoin fb body -> LetJoin <$> traverse go fb <*> go body
       LetRec fb@FunBind {rhs} body -> do
         let fv = toList $ freeVars fb.rhs
         values <- traverse lookupM fv
         refreshes <- traverse refresh fv
-        let remating = catMaybes $ zipWith3 (\old new mv -> (old,new,) <$> mv) fv refreshes values
+        let remating = catMaybes $ zipWith3 (\old new lit -> (old,new,) <$> lit) fv refreshes values
             renaming = [(old, new) | (old, new, _) <- remating]
         rhs' <- local @REnv (M.fromList renaming <>) (go rhs)
         let rhs'' =

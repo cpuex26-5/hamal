@@ -11,8 +11,8 @@ assocLet = \case
       go = \case
         e@(Lit {}; Var {}; PrimOp {}; If {}; App {}; Jump {}; LetJoin {}) -> Let binder e (assocLet body)
         Let binder' rhs' body' -> Let binder' rhs' (go body')
-        LetRec funbind body' -> LetRec funbind (go body')
+        LetRec fb body' -> LetRec fb (go body')
         LetTuple binders rhs' body' -> LetTuple binders rhs' (go body')
-  LetRec funbind body -> LetRec (assocLet <$> funbind) (assocLet body)
-  LetJoin funbind body -> LetJoin (assocLet <$> funbind) (assocLet body)
+  LetRec fb body -> LetRec (assocLet <$> fb) (assocLet body)
+  LetJoin fb body -> LetJoin (assocLet <$> fb) (assocLet body)
   LetTuple binders rhs body -> LetTuple binders rhs (assocLet body)

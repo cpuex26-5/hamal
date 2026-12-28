@@ -2,7 +2,7 @@ module Middleend.Opt.Inline (inlining) where
 
 import Basic (Binder (..))
 import Data.Bitraversable (bitraverse)
-import Data.Bool (bool)
+import Data.Function (applyWhen)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Effectful (Eff, (:>))
@@ -24,7 +24,7 @@ inlining threshold = runReader @Env M.empty . go
       LetRec fb@FunBind {name, params, rhs} body -> do
         rhs' <- go rhs
         let inlinable = size rhs' <= threshold && name `S.notMember` freeVars rhs'
-        body' <- local (bool id (M.insert name ((.name) <$> params, rhs')) inlinable) (go body)
+        body' <- local (applyWhen inlinable (M.insert name ((.name) <$> params, rhs'))) (go body)
         pure $ LetRec fb {rhs = rhs'} body'
       LetJoin fb@FunBind {rhs} body -> do
         rhs' <- go rhs

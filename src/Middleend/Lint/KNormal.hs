@@ -5,17 +5,7 @@ import Data.Foldable (toList)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
 import Lint (Lint, Violation (Violation))
-import Middleend.KNormal (Exp (..), FunBind (..), funType)
-
-universe :: Exp -> [Exp]
-universe e =
-  e : case e of
-    (Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> []
-    If _ thn els -> universe thn <> universe els
-    Let _ rhs body -> universe rhs <> universe body
-    LetRec FunBind {rhs} body -> universe rhs <> universe body
-    LetJoin FunBind {rhs} body -> universe rhs <> universe body
-    LetTuple _ _ body -> universe body
+import Middleend.KNormal (Exp (..), FunBind (..), funType, universe)
 
 assocNormal :: Lint Exp
 assocNormal e = [Violation "let in rhs" b.name | Let b (Let {}; LetRec {}; LetTuple {}) _ <- universe e]

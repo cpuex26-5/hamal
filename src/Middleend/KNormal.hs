@@ -1,4 +1,4 @@
-module Middleend.KNormal (FunBind (..), Exp (..), kNormal, traverseTails, mapTails, foldTails, freeVars, funType) where
+module Middleend.KNormal (FunBind (..), Exp (..), kNormal, traverseTails, mapTails, foldTails, universe, freeVars, funType) where
 
 import Basic (Binder (..), Lit (..), PrimOp (..))
 import Control.Comonad (extract)
@@ -68,6 +68,16 @@ mapTails f = runIdentity . traverseTails (Identity . f)
 foldTails :: (Monoid m) => (Exp -> m) -> Exp -> m
 foldTails f = getConst . traverseTails (Const . f)
 
+universe :: Exp -> [Exp]
+universe e =
+  e : case e of
+    (Lit {}; Var {}; PrimOp {}; App {}; Jump {}) -> []
+    If _ thn els -> universe thn <> universe els
+    Let _ rhs body -> universe rhs <> universe body
+    LetRec FunBind {rhs} body -> universe rhs <> universe body
+    LetJoin FunBind {rhs} body -> universe rhs <> universe body
+    LetTuple _ _ body -> universe body
+
 freeVars :: Exp -> S.Set Id
 freeVars = \case
   Lit {} -> S.empty
@@ -82,14 +92,14 @@ freeVars = \case
   LetTuple binders rhs body -> S.singleton rhs <> (freeVars body S.\\ S.fromList ((.name) <$> binders))
 
 insertLet :: (Fresh :> es) => Type -> Eff es Exp -> (Id -> Eff es Exp) -> Eff es Exp
-insertLet ty scrutM k = do
-  scrut <- scrutM
-  case scrut of
+insertLet ty rhsM k = do
+  rhs <- rhsM
+  case rhs of
     Var x -> k x
     _ -> do
       name <- fresh "T"
       body <- k name
-      pure $ Let Binder {name, ty} scrut body
+      pure $ Let Binder {name, ty} rhs body
 
 kNormal :: (Fresh :> es) => S.Typed -> Eff es Exp
 kNormal = runReader (M.empty :: M.Map Symbol Id) . go
@@ -114,7 +124,7 @@ kNormal = runReader (M.empty :: M.Map Symbol Id) . go
           params' <- traverse bind params
           (params',) <$> lift (go rhs)
         LetRec FunBind {name = name', params = params', ret, rhs = rhs'} <$> lift (go body)
-      S.App fun params -> App <$> atomize fun <*> traverse atomize params
+      S.App fun args -> App <$> atomize fun <*> traverse atomize args
       S.LetTuple binders rhs body -> do
         rhs' <- atomize rhs
         binders' <- traverse bind binders
