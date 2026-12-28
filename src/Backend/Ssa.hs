@@ -1,8 +1,8 @@
 module Backend.Ssa (reconstruct, Orig (..)) where
 
 import Backend.Asm (Block (..), FunDef (..), Program, Stmt (..), Terminator (..), traverseFunDefs)
-import Backend.Cfg (definitions, dominanceFrontiers, dominatorTree)
-import Backend.Liveness (Liveness (..), liveness)
+import Backend.Cfg (dominanceFrontiers, dominatorTree)
+import Backend.Liveness (Liveness (..), definitions, liveness)
 import Data.Bifunctor (bimap)
 import Data.Bitraversable (Bitraversable (bitraverse))
 import Data.Map.Strict qualified as M
@@ -35,7 +35,7 @@ insertParams FunDef {label, ret, entry, blocks} = FunDef label ret entry (M.mapW
           _ -> term
 
     Liveness {liveIns} = liveness blocks
-    frontiers = dominanceFrontiers entry blocks
+    frontiers = dominanceFrontiers (dominatorTree entry blocks)
     origins = M.fromListWith (<>) [(orig, S.singleton bid) | (bid, block) <- M.toList blocks, orig <- definitions block]
     joins = M.map (\os -> fixpoint (\js -> foldMap (frontiers M.!) (os <> js)) S.empty) origins
     blockParams =
@@ -51,9 +51,9 @@ type Env = M.Map Orig Id
 rename :: (Fresh :> es) => FunDef Orig Orig -> Eff es (FunDef Id Id)
 rename FunDef {label, ret, entry, blocks} = FunDef label ret entry <$> go M.empty (dominatorTree entry blocks)
   where
-    go env (Node bid children) = do
-      (block, env') <- runState @Env env (renameBlock (blocks M.! bid))
-      M.insert bid block . M.unions <$> traverse (go env') children
+    go env (Node (bid, block) children) = do
+      (block', env') <- runState @Env env (renameBlock block)
+      M.insert bid block' . M.unions <$> traverse (go env') children
 
     lookupDef orig@(Orig var) = gets (M.findWithDefault var orig)
 

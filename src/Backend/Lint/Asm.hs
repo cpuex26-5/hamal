@@ -1,11 +1,12 @@
 module Backend.Lint.Asm (liftToProgram, ssaNormal, noEntryPreds, noCriticalEdges, matchingArity, noSpillReload, consistentNextUse) where
 
 import Backend.Asm (Block (..), FunDef (..), Inst (..), Program (..), Stmt (..), Terminator (..))
-import Backend.Cfg (definitions, dominators, predecessors, reversePostOrder, successors, upwardExposedUses)
-import Backend.Liveness (Liveness (..), NextUse (..), Occ (..), annotateBlock, liveness)
+import Backend.Cfg (dominatorTree, predecessors, reversePostOrder, successors)
+import Backend.Liveness (Liveness (..), NextUse (..), Occ (..), annotateBlock, definitions, liveness, upwardExposedUses)
 import Data.Bifoldable (biList)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
+import Data.Tree (Tree (..))
 import Lint (Lint, Violation (Violation))
 import Name (Id)
 
@@ -21,14 +22,11 @@ ssaNormal FunDef {entry, blocks} = uniqueDefs <> defDominatesUse <> noDanglingTa
       , n >= 2
       ]
 
-    visibles = M.mapWithKey (\bid doms -> S.fromList $ concatMap definitions $ M.restrictKeys blocks $ S.delete bid doms) (dominators entry blocks)
-    defDominatesUse =
-      [ Violation "undominated use" (bid, use)
-      | (bid, block) <- M.toList blocks
-      , let visible = visibles M.! bid
-      , use <- S.toList (upwardExposedUses block)
-      , use `S.notMember` visible
-      ]
+    defDominatesUse = undominated S.empty (dominatorTree entry blocks)
+      where
+        undominated scope (Node (bid, block) subtrees) =
+          [Violation "undominated use" (bid, use) | use <- S.toList (upwardExposedUses block S.\\ scope)]
+            <> foldMap (undominated (scope <> S.fromList (definitions block))) subtrees
 
     allBids = M.keysSet blocks
     noDanglingTargets =

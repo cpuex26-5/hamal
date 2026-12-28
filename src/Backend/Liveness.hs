@@ -1,31 +1,38 @@
-module Backend.Liveness (NextUse (..), Occ (..), Liveness (..), liveness, forget, annotateBlock, annotateFun, nextUseIns) where
+module Backend.Liveness (definitions, upwardExposedUses, NextUse (..), Occ (..), Liveness (..), liveness, forget, annotateFun, annotateBlock, nextUseIns) where
 
 import Backend.Asm (Block (..), BlockId, FunDef (..), Stmt (..), unwrapOp)
-import Backend.Cfg (definitions, successors, upwardExposedUses)
+import Backend.Cfg (successors)
 import Data.Bifoldable (biList)
 import Data.Bifunctor (Bifunctor, bimap)
 import Data.Either (partitionEithers)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as S
-import Data.Traversable (mapAccumR)
+import Data.Traversable (mapAccumL, mapAccumR)
 import Fixpoint (fixpoint)
 import Name (Id)
 import Prettyprinter (Pretty (..))
 
+definitions :: Block c v v -> [v]
+definitions Block {xparams, fparams, body} = xparams <> fparams <> [unwrapOp dst | Let (Just dst) _ <- body]
+
+upwardExposedUses :: (Ord v) => Block c v v -> S.Set v
+upwardExposedUses Block {xparams, fparams, body, term} = S.unions bodyUes <> (termUe S.\\ bodyDefs)
+  where
+    termUe = S.fromList (biList term)
+    (bodyDefs, bodyUes) =
+      mapAccumL
+        ( \defs (Let dst inst) ->
+            let defs' = maybe defs ((`S.insert` defs) . unwrapOp) dst
+             in (defs', S.fromList (biList inst) S.\\ defs')
+        )
+        (S.fromList (xparams <> fparams))
+        body
+
 data NextUse = At Int | LiveOut | Never
   deriving stock (Eq, Ord, Show)
 
-instance Pretty NextUse where
-  pretty = \case
-    At i -> pretty i
-    LiveOut -> "out"
-    Never -> "never"
-
 data Occ = Occ {var :: Id, next :: NextUse}
   deriving stock (Eq, Ord)
-
-instance Pretty Occ where
-  pretty Occ {var, next} = pretty var <> ":" <> pretty next
 
 data Liveness x f = Liveness {liveIns, liveOuts :: M.Map BlockId (S.Set x, S.Set f)}
 
@@ -71,3 +78,12 @@ nextUseIns FunDef {blocks} = M.mapWithKey nextUseIn blocks
         (xins, fins) = liveIns M.! bid
         Block {xparams, fparams} = annotateBlock (liveOuts M.! bid) block {xparams = S.toList xins, fparams = S.toList fins}
         toMap occs = M.fromList [(var, next) | Occ {var, next} <- occs]
+
+instance Pretty NextUse where
+  pretty = \case
+    At i -> pretty i
+    LiveOut -> "out"
+    Never -> "never"
+
+instance Pretty Occ where
+  pretty Occ {var, next} = pretty var <> ":" <> pretty next

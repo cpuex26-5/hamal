@@ -1,12 +1,12 @@
 module Backend.Opt.Combine (combine) where
 
 import Affine (Affine (..), constant, scale, var)
-import Backend.Asm (Block (..), Inst (..), Operand (..), Program, RegClass (..), Stmt (..), traverseFunDefs)
-import Backend.Cfg (traverseBlocksInRPO)
+import Backend.Asm (Block (..), FunDef (..), Inst (..), Operand (..), Program, RegClass (..), Stmt (..), traverseFunDefs)
+import Backend.Cfg (dominatorTree)
 import Data.Bifunctor (first)
 import Data.Bits (countTrailingZeros, shiftR, xor, (.&.))
 import Data.Bool (bool)
-import Data.Foldable (traverse_)
+import Data.Foldable (toList, traverse_)
 import Data.Group (invert, (~~))
 import Data.Int (Int32)
 import Data.Map.Strict qualified as M
@@ -32,10 +32,13 @@ simple = \case
 type Env = M.Map Id Simple
 
 combine :: (Fresh :> es) => Program Id Id -> Eff es (Program Id Id)
-combine =
-  traverseFunDefs $
-    evalState @Env M.empty
-      . traverseBlocksInRPO (\block -> do body <- concat <$> traverse combineStmt block.body; pure block {body})
+combine = traverseFunDefs \FunDef {label, ret, entry, blocks} ->
+  FunDef label ret entry . M.fromList . toList
+    <$> evalState @Env M.empty (traverse (traverse combineBlock) (dominatorTree entry blocks))
+  where
+    combineBlock block = do
+      body <- concat <$> traverse combineStmt block.body
+      pure block {body}
 
 combineStmt :: (State Env :> es, Fresh :> es) => Stmt Id Id -> Eff es [Stmt Id Id]
 combineStmt (Let dst inst) = do
